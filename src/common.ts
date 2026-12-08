@@ -319,6 +319,47 @@ export function signsOnly(method: string): boolean {
   return method === "eth_signTypedData_v4" || method === "personal_sign";
 }
 
+/** One of the wallet's own calls for a sponsor to send; the sponsor sets gas, fees and nonce. */
+export interface SponsoredTransaction {
+  chainId: number;
+  /** The wallet making the call. */
+  from: string;
+  to: string;
+  data: string;
+  /** Wei, as hex. */
+  value: string;
+}
+
+/** Sends a wallet's call with someone else paying the gas and returns the on-chain transaction hash. */
+export type SponsorTransaction = (tx: SponsoredTransaction) => Promise<string>;
+
+/** The calls an `eth_sendTransaction` or `wallet_sendCalls` request makes, one transaction each. */
+export function sponsoredCalls(request: Eip1193Request, chainId?: string | number | null): SponsoredTransaction[] {
+  const p = request.params[0] as { from?: unknown; to?: unknown; data?: unknown; value?: unknown; chainId?: unknown; calls?: unknown } | undefined;
+  const chain = uintValue(p?.chainId ?? chainId);
+  if (!p || typeof p.from !== "string" || chain === undefined) throw new Error(`cannot sponsor this ${request.method}: it names no wallet or chain`);
+  const calls = request.method === "wallet_sendCalls" ? p.calls : request.method === "eth_sendTransaction" ? [p] : undefined;
+  if (!Array.isArray(calls) || !calls.length) throw new Error(`cannot sponsor ${request.method}`);
+  return calls.map((c: { to?: unknown; data?: unknown; value?: unknown }) => {
+    if (typeof c.to !== "string") throw new Error(`cannot sponsor this ${request.method}: a call has no target`);
+    const value = uintValue(c.value ?? "0x0");
+    if (value === undefined) throw new Error(`cannot sponsor this ${request.method}: a call has an invalid value`);
+    return { chainId: Number(chain), from: p.from as string, to: c.to, data: typeof c.data === "string" ? c.data : "0x", value: `0x${value.toString(16)}` };
+  });
+}
+
+/** Send every call through the sponsor, in order, and return their transaction hashes. */
+export async function sendSponsored(sponsor: SponsorTransaction, request: Eip1193Request, chainId?: string | number | null, signal?: AbortSignal): Promise<string[]> {
+  const hashes: string[] = [];
+  for (const tx of sponsoredCalls(request, chainId)) {
+    signal?.throwIfAborted();
+    const hash = await sponsor(tx);
+    if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new Error("sponsorTransaction must resolve to the transaction hash");
+    hashes.push(hash);
+  }
+  return hashes;
+}
+
 /** A failure worth repeating for a read or an idempotent write: no response at all, rate limited, or gateway trouble. */
 export function isTransient(e: unknown): boolean {
   if (e instanceof TypeError) return true;

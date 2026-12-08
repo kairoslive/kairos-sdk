@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `sponsorTransaction` on the wallet client: you, or your wallet provider, pay the wallet's gas. Every transaction a step asks for goes through it as `{ chainId, from, to, data, value }`. That covers Predict.fun and Polymarket approvals, BNB funding and Predict.fun fee payments. Signatures still come from the wallet. Requests carry `X-Kairos-Gas: sponsored`, so Kairos never asks the wallet to hold gas. Exports `SponsoredTransaction` and `SponsorTransaction`.
+
 ### Fixed
 
 - Embedded wallets such as Privy's: a wallet that refuses to switch to a chain its app has not configured (EIP-1193 `4901`) still answers signature-only steps, since each signature names its own chain. The SDK then switches the wallet back to the chain it was on. Transactions still need the switch, and a user who declines the switch is never asked to sign.

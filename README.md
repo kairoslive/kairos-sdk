@@ -257,6 +257,22 @@ Each action asks the wallet for one `eth_signTypedData_v4` signature per step an
 
 **Privy and other embedded wallets.** Pass the embedded wallet's provider (`await wallet.getEthereumProvider()`) and its own address, not a smart-wallet address: Kairos accepts only the wallet key's 65-byte signatures. Add Polygon, BNB Chain and Arbitrum One to the app's supported chains. A wallet that cannot switch still signs, because every signature names its own chain, but transactions (Predict.fun approvals and fee payments, BNB funding) need the wallet on BNB Chain or Polygon. When the wallet has no `wallet_sendCalls`, the SDK sends the same calls one transaction at a time.
 
+**Paying your users' gas.** By default the wallet sends its own transactions and pays their gas. To pay it yourself, pass `sponsorTransaction`. That can be your wallet provider's sponsorship or your own relayer: any function that sends the call and resolves to its on-chain transaction hash. The SDK then sends every transaction through it, and the wallet only signs. It also tells Kairos (`X-Kairos-Gas: sponsored`), which then never asks the wallet to hold BNB or POL.
+
+```ts
+import { useSendTransaction } from "@privy-io/react-auth";
+
+const { sendTransaction } = useSendTransaction();
+const kairos = createKairos({
+  wallet: {
+    baseUrl, partnerId, provider,
+    sponsorTransaction: (tx) => sendTransaction(tx, { sponsor: true }).then((r) => r.hash),
+  },
+});
+```
+
+Each call arrives as `{ chainId, from, to, data, value }`, and the sponsor sets gas, fees and nonce. The sponsor must pay gas in BNB or POL (not in the wallet's USDT), resolve to the mined transaction hash (not a user-operation hash), and never send a call after its step expires. Privy's sponsorship upgrades the wallet with EIP-7702, and USDC then refuses the wallet's permit signatures. Fund sponsored wallets from USDT on BNB Chain, pUSD or Hyperliquid spot USDC instead.
+
 `orders` and `positions` are private. The first read runs a `login` action: the wallet signs one Sign-In with Ethereum message (`personal_sign`), and the signed message becomes a read-only token sent as `Authorization: SIWE <token>`. Kairos checks it by signature alone and stores nothing, so a token cannot be revoked early; it just expires. The wallet must be set up first. The token lasts 24 hours; the SDK signs in again when it expires. To skip the prompt in a new session, keep the token from `onLogin` and pass it back with `useCredentials(wallet, token)`. It can only read, never trade.
 
 | Error | Means |

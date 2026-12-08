@@ -87,6 +87,8 @@ export {
   type WalletContext,
   type CancelResult,
   type Eip1193Provider,
+  type SponsoredTransaction,
+  type SponsorTransaction,
   type OrderInput,
   type OrderResult,
   type SetupResult,

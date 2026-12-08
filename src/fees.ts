@@ -8,6 +8,7 @@ import {
   onChain,
   retryTransient,
   sameHex,
+  sendSponsored,
   signWith,
   sleep,
   typedDoc,
@@ -176,7 +177,12 @@ export class FeesClient {
     return settlement;
   }
 
-  private runWalletRequest(req: FeeWalletRequest, signal?: AbortSignal): Promise<{ signature: string } | { transactionHash: string }> {
+  private async runWalletRequest(req: FeeWalletRequest, signal?: AbortSignal): Promise<{ signature: string } | { transactionHash: string }> {
+    const sponsor = this.ctx.sponsor;
+    if (req.kind !== "signature" && sponsor) {
+      const [transactionHash] = await sendSponsored(sponsor, req.request, req.chainId, signal);
+      return { transactionHash };
+    }
     return onChain(
       this.ctx.provider,
       req.chainId,
