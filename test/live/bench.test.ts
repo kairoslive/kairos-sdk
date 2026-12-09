@@ -1074,8 +1074,14 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
       { sdkMethods: ["wallet.cancel"] },
       () => writeSdk.wallet.cancel(signer.address, [placedOrderId!]),
     );
-    const afterCancel = await writeSdk.wallet.orders(signer.address, { open: true });
-    assert.ok(!afterCancel.some((o) => o.orderId === placedOrderId), "cancelled order should no longer be open");
+    // A finished cancel action can precede the venue's open-orders view by a few seconds.
+    const cancelledId = placedOrderId!;
+    let stillOpen = true;
+    for (let i = 0; i < 20 && stillOpen; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 1_000));
+      stillOpen = (await writeSdk.wallet.orders(signer.address, { open: true })).some((o) => o.orderId === cancelledId);
+    }
+    assert.ok(!stillOpen, "cancelled order should no longer be open after 20s");
     placedOrderId = undefined;
   } finally {
     // Always reconcile by placedOrderId and clientOrderId, cancel anything found, and fail loudly if any remain.
@@ -1084,8 +1090,12 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
     if (stray.length > 0) {
       const ids = stray.map((o) => o.orderId);
       await writeSdk.wallet.cancel(signer.address, ids);
-      const remaining = (await writeSdk.wallet.orders(signer.address, { open: true }))
-        .filter((o) => ids.includes(o.orderId) || o.clientOrderId === polyClientOrderId);
+      let remaining = stray;
+      for (let i = 0; i < 20 && remaining.length > 0; i++) {
+        await new Promise((r) => setTimeout(r, 1_000));
+        remaining = (await writeSdk.wallet.orders(signer.address, { open: true }))
+          .filter((o) => ids.includes(o.orderId) || o.clientOrderId === polyClientOrderId);
+      }
       assert.equal(
         remaining.length,
         0,
@@ -1163,19 +1173,20 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
   } finally {
     // Always reconcile by client_order_id, cancel if still open, and fail loudly if cleanup cannot be confirmed.
     const terminal = new Set(["cancelled", "canceled", "expired", "rejected", "filled"]);
-    let existing: { status?: string | null } | null = null;
-    try {
-      existing = await writeSdk.perps.order("kalshi_margin", cid);
-    } catch (err) {
-      if (!(err instanceof KairosError && err.status === 404)) throw err;
+    const readStatus = async (): Promise<string | null> => {
+      try {
+        return String((await writeSdk.perps.order("kalshi_margin", cid))?.status ?? "").toLowerCase();
+      } catch (err) {
+        if (err instanceof KairosError && err.status === 404) return null;
+        throw err;
+      }
+    };
+    let status = await readStatus();
+    for (let i = 0; i < 20 && status !== null && !terminal.has(status); i++) {
+      if (i === 5) await writeSdk.perps.cancelOrder("kalshi_margin", cid);
+      await new Promise((r) => setTimeout(r, 1_000));
+      status = await readStatus();
     }
-    if (existing && !terminal.has(String(existing.status ?? "").toLowerCase())) {
-      await writeSdk.perps.cancelOrder("kalshi_margin", cid);
-      const after = await writeSdk.perps.order("kalshi_margin", cid);
-      assert.ok(
-        terminal.has(String(after?.status ?? "").toLowerCase()),
-        `kalshi_margin cleanup failed; order ${cid} still in status ${after?.status}`,
-      );
-    }
+    assert.ok(status === null || terminal.has(status), `kalshi_margin cleanup failed; order ${cid} still in status ${status}`);
   }
 });
