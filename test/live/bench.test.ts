@@ -47,7 +47,7 @@ import {
   OPENAPI_OPERATIONS,
   SDK_PUBLIC_METHODS,
 } from "./coverage-manifest.ts";
-import { createCastSignerFromKeyFile } from "./local-signer.ts";
+import { createLocalSignerFromKeyFile } from "./local-signer.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const environment = (process.env.KAIROS_ENV ?? "production") as PerpsEnvironment;
@@ -909,7 +909,7 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
   assert.ok(partnerId, "KAIROS_PARTNER_ID is required for KAIROS_LIVE_WRITES=1");
   assert.ok(walletKeyFile, "KAIROS_TEST_WALLET_KEY_FILE is required for KAIROS_LIVE_WRITES=1");
 
-  const signer = createCastSignerFromKeyFile(walletKeyFile);
+  const signer = createLocalSignerFromKeyFile(walletKeyFile);
   const writeSdk = createKairos({
     marketDataUrl,
     dataUrl,
