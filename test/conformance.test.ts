@@ -201,3 +201,52 @@ for (const [label, executionUrl, cellUrl] of [
     assert.equal(calls.length, 1);
   });
 }
+
+const CELL = "https://staging-eu-west-1-polymarket.executor.kairos.trade";
+const cellUnavailable = (cellUrl: string) => [503, {
+  error: "Exchange 'polymarket' executes on its regional cell",
+  code: "CELL_UNAVAILABLE",
+  error_details: { code: "CELL_UNAVAILABLE", details: `exchange_id=polymarket owner=${cellUrl} cell_url=${cellUrl}` },
+}] as [number, unknown];
+const executionSdk = (fetch: ReturnType<typeof fakeFetch>["impl"], baseUrl = "https://staging-execution.kairos.trade") =>
+  createKairos({ execution: { baseUrl, auth: { apiKey: { clientId: "c", apiKey: "k", apiSecret: "s" } } }, fetch });
+
+test("ExecutionClient sends a combo call once more to the allowlisted cell named by 503 CELL_UNAVAILABLE", async () => {
+  const { impl: fetch, calls } = fakeFetch([
+    (c) => c.url.startsWith("https://staging-execution.kairos.trade/") ? cellUnavailable(CELL) : undefined,
+    (c) => c.url === `${CELL}/combo/positions` ? [200, { combos: [] }] : undefined,
+    (c) => c.url === `${CELL}/combo/cash-out-quote` ? [200, { rfqId: "r", proceedsE6: "1" }] : undefined,
+  ]);
+  const sdk = executionSdk(fetch);
+  assert.deepEqual(await sdk.execution.comboPositions(), { combos: [] });
+  await sdk.execution.comboCashOutQuote({ legPositionIds: ["1", "2"], shares: 3 });
+  assert.deepEqual(calls.map((c) => c.url), [
+    "https://staging-execution.kairos.trade/combo/positions",
+    `${CELL}/combo/positions`,
+    "https://staging-execution.kairos.trade/combo/cash-out-quote",
+    `${CELL}/combo/cash-out-quote`,
+  ]);
+  assert.deepEqual(calls[3].body, { legPositionIds: ["1", "2"], shares: 3 });
+  assert.equal(new Headers(calls[1].headers).get("x-client-id"), "c");
+});
+
+for (const [label, baseUrl, cellUrl] of [
+  ["cross-environment hop (staging to production)", "https://staging-execution.kairos.trade", "https://eu-west-1-polymarket.executor.kairos.trade"],
+  ["scheme change", "https://staging-execution.kairos.trade", "http://staging-eu-west-1-polymarket.executor.kairos.trade"],
+  ["custom host without allowlist", "https://exec.kairos.example", "https://cell-eu.kairos.example"],
+] as const) {
+  test(`ExecutionClient refuses CELL_UNAVAILABLE cell_url on ${label}`, async () => {
+    const { impl: fetch, calls } = fakeFetch([() => cellUnavailable(cellUrl)]);
+    await assert.rejects(() => executionSdk(fetch, baseUrl).execution.comboPositions(), /regional cell/);
+    assert.equal(calls.length, 1);
+  });
+}
+
+test("ExecutionClient follows a cell once, and never on another 503", async () => {
+  const loop = fakeFetch([() => cellUnavailable(CELL)]);
+  await assert.rejects(() => executionSdk(loop.impl).execution.comboPositions(), /regional cell/);
+  assert.equal(loop.calls.length, 2, "the cell's own CELL_UNAVAILABLE is not followed again");
+  const other = fakeFetch([() => [503, { code: "SERVICE_UNAVAILABLE", error_details: { code: "SERVICE_UNAVAILABLE", details: `cell_url=${CELL}` } }]]);
+  await assert.rejects(() => executionSdk(other.impl).execution.comboPositions());
+  assert.equal(other.calls.length, 1);
+});

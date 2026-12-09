@@ -3,7 +3,7 @@
 
 import { MarketStream, type MarketStreamOptions } from "./stream.ts";
 import { DataClient } from "./data.ts";
-import { ExecutionClient } from "./execution.ts";
+import { ExecutionClient, type ExecutionOptions } from "./execution.ts";
 import type { RestOptions } from "./rest.ts";
 import { MarketDataClient, type MarketDataOptions } from "./markets.ts";
 import { TraderClient } from "./traders.ts";
@@ -21,7 +21,7 @@ export interface KairosOptions {
   /** Data API credentials and optional override for dataUrl. */
   data?: Omit<RestOptions, "fetch">;
   /** Trading API credentials and base URL. Use API key secrets on a server. */
-  execution?: Omit<RestOptions, "fetch">;
+  execution?: Omit<ExecutionOptions, "fetch">;
   /** Wallet API: your Kairos base URL, partner id (or API key, server-side) and the wallet's EIP-1193 provider. */
   wallet?: Omit<WalletClientOptions, "fetch">;
   /** Perps: API key and hosts. Defaults to the staging hosts (see `PERPS_HOSTS`); pass `environment: "production"` for prod. */
@@ -230,6 +230,7 @@ export {
   PERPS_HOSTS,
   exactDecimal,
   extractPerpCellUrl,
+  extractCellUrl,
   isPerpError,
   newClientOrderId,
   resolveTrustedCellOrigins,
@@ -278,7 +279,7 @@ export {
 } from "./perps.ts";
 
 export { DataClient, type DiscoverQuery } from "./data.ts";
-export { ExecutionClient, EXECUTION_URL, type RouteQuoteQuery, type RouteBuyInput, type RouteCloseInput, type RouteLinkInput } from "./execution.ts";
+export { ExecutionClient, EXECUTION_URL, type ExecutionOptions, type RouteQuoteQuery, type RouteBuyInput, type RouteCloseInput, type RouteLinkInput } from "./execution.ts";
 export { RestClient, type RestAuth, type RestOptions, type DataPaths, type ExecutionPaths, type MarketDataPaths } from "./rest.ts";
 export {
   EventsClient, type EventsPage, type EventsQuery, type EventStatus, type MatchedEvent, type MatchedEventRef,

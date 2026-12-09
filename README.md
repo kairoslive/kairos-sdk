@@ -95,6 +95,8 @@ const stream = sdk.stream({
 
 When a central execution host does not serve a venue directly, it returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` in `error_details.details`. `PerpsClient` automatically extracts `cell_url` and routes the request to that regional cell only when its exact HTTPS origin matches the environment's allowlist (`PERPS_CELL_ORIGINS`, or explicit `trustedCellOrigins` for custom hosts; since 0.7.0). See [docs/perps.md](docs/perps.md) for details.
 
+The Polymarket combo calls on `ExecutionClient` (`comboQuote`, `comboBuy`, `comboPositions`, `comboCashOutQuote`, `comboCashOut`, `comboRedeem`) do the same for `503 CELL_UNAVAILABLE`: a host that does not serve Polymarket names its cell, and the call is sent there once, under the same exact-origin allowlist (`trustedCellOrigins` on the execution options for custom hosts). A `CELL_UNAVAILABLE` answer means nothing ran on the first host.
+
 ## Errors, Retries & `outcomeUnknown`
 
 All HTTP errors throw `KairosError` (`status`, `code`, `body`, `outcomeUnknown`). Failed `/v3` actions throw `ActionFailedError`, and unpaid protocol fees throw `FeeSettlementRequiredError`.

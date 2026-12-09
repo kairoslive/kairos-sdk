@@ -247,6 +247,7 @@ test("[coverage] every generated OpenAPI operation, public SDK method, and unit-
     "get",
     "send",
     "cellHttp",
+    "onOwner",
     "signIn",
     "history",
     "allFunding",
@@ -678,24 +679,11 @@ test(`[${environment}] Execution API: health and authenticated read endpoints`, 
     });
   }
 
-  // Known staging server config issue: central staging executor has no Polymarket credential provider registered (500).
-  try {
-    await record(
-      "GET /combo/positions",
-      { sdkMethods: ["execution.comboPositions"], specOps: ["execution:GET /combo/positions"] },
-      () => sdk.execution.comboPositions(),
-    );
-  } catch (err) {
-    if (err instanceof KairosError && err.status === 500 && /Polymarket credential provider unavailable/i.test(JSON.stringify(err.body))) {
-      results.pop();
-      recordSkip("GET /combo/positions", "server config gap: central host lacks Polymarket credential provider (500)", {
-        sdkMethods: ["execution.comboPositions"],
-        specOps: ["execution:GET /combo/positions"],
-      });
-    } else {
-      throw err;
-    }
-  }
+  await record(
+    "GET /combo/positions",
+    { sdkMethods: ["execution.comboPositions"], specOps: ["execution:GET /combo/positions"] },
+    () => sdk.execution.comboPositions(),
+  );
 });
 
 test(`[${environment}] Partner API v3: wallet status, fees, routeQuote, comboQuote`, async (t) => {

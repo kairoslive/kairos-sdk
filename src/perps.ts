@@ -670,7 +670,12 @@ export function isPerpError(error: unknown, code: string): boolean {
 
 /** Extracts `cell_url=<base URL>` from a `503 PERP_UNAVAILABLE` error when the executor names the owning regional cell. */
 export function extractPerpCellUrl(error: unknown): string | undefined {
-  if (!(error instanceof KairosError) || error.status !== 503 || !isPerpError(error, "PERP_UNAVAILABLE")) return undefined;
+  return extractCellUrl(error, "PERP_UNAVAILABLE");
+}
+
+/** Extracts `cell_url=<base URL>` from a `503` with this code (`PERP_UNAVAILABLE`, `CELL_UNAVAILABLE`). */
+export function extractCellUrl(error: unknown, code: string): string | undefined {
+  if (!(error instanceof KairosError) || error.status !== 503 || !isPerpError(error, code)) return undefined;
   const details = (error.body as Partial<PerpErrorBody> | undefined)?.error_details?.details;
   if (typeof details !== "string") return undefined;
   const match = /(?:^|[\s,;])cell_url=(https?:\/\/[^\s,;]+)/.exec(details);
