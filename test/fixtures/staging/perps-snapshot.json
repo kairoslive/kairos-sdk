@@ -1,0 +1,85 @@
+{
+  "venue": "hyperliquid",
+  "environment": "mainnet",
+  "integration_id": "hyperliquid-perps",
+  "canonical_instrument_id": "hl-mainnet-btc-usdt",
+  "venue_instrument_id": "BTC",
+  "instrument_context": {
+    "base_asset_id": "BTC",
+    "quote_asset_id": "USDT",
+    "collateral_asset_id": "USDC",
+    "settlement_asset_id": "USDC",
+    "price_unit": "quote_per_base_asset",
+    "quantity_unit": "base_asset",
+    "contract_multiplier": null,
+    "notional_formula": "quantity_times_price"
+  },
+  "book": {
+    "bids": [
+      {
+        "price": "47451",
+        "quantity": "72.37269",
+        "order_count": 23
+      },
+      {
+        "price": "47450",
+        "quantity": "0.61375",
+        "order_count": 2
+      }
+    ],
+    "asks": [
+      {
+        "price": "47452",
+        "quantity": "5.85246",
+        "order_count": 27
+      },
+      {
+        "price": "47453",
+        "quantity": "0.40612",
+        "order_count": 4
+      }
+    ],
+    "event_time_ns": 1796782498254000000,
+    "received_time_ns": 1796782498766843400,
+    "source_sequence": null,
+    "sequence_domain": "hyperliquid:unsequenced-l2-snapshot",
+    "feed_mode": "snapshot_only",
+    "depth": 2,
+    "requested_depth": 2,
+    "source_depth_limit": 20,
+    "depth_limited": false,
+    "native_volume_unit": "base_asset"
+  },
+  "market_state": {
+    "event_time_ns": 1796782498920536000,
+    "status": "active",
+    "prices": [
+      {
+        "price_type": "mark",
+        "value": "47448",
+        "observed_time_ns": 1796782498920536000
+      },
+      {
+        "price_type": "oracle",
+        "value": "47462.7",
+        "observed_time_ns": 1796782498920536000
+      },
+      {
+        "price_type": "mid",
+        "value": "47451.5",
+        "observed_time_ns": 1796782498920536000
+      }
+    ],
+    "measures": [
+      {
+        "measure_type": "open_interest",
+        "value": "46263.4217",
+        "unit": "base_asset"
+      }
+    ],
+    "next_funding_time_ns": 1796785200000000000,
+    "funding_rate": "0.0000125"
+  },
+  "source": "venue_public_api",
+  "fetched_at_ns": 1796782498920536000
+}

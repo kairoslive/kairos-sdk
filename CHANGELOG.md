@@ -5,9 +5,11 @@
 ### Added
 
 - `kairos.markets.orderbook(provider, marketId, opts?)`, `kairos.markets.catalogSnapshot(provider, opts?)`, and `kairos.markets.catalogChanges(provider, cursor, opts?)` for point-in-time orderbooks and incremental catalog sync.
-- `kairos.wallet.perpOrders`, `kairos.wallet.perpPortfolio`, `kairos.wallet.perpTransfer`, `kairos.wallet.withdrawal`, and `kairos.wallet.bridgeQuote` for v3 partner wallet perps, withdrawals, and bridge quotes.
-- Live conformance test bench (`test/live/bench.test.ts` + `test/live/coverage-manifest.ts`, `pnpm test:live`) that verifies 100% OpenAPI operation and public SDK method coverage, runs read-only checks by default, gates safe staging writes behind `KAIROS_LIVE_WRITES=1`, and prints a per-endpoint latency/status summary.
-- `docs/live-testing.md` documenting how to run the live test bench against production and staging.
+- `kairos.wallet.perpOrders`, `kairos.wallet.perpPortfolio`, `kairos.wallet.perpTransfer`, `kairos.wallet.withdrawal`, and `kairos.wallet.bridgeQuote` (fully typed from generated OpenAPI schemas) for v3 partner wallet perps, withdrawals, and bridge quotes.
+- Automatic regional cell routing in `PerpsClient` (plus exported `extractPerpCellUrl(error)`) when the central execution host returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` on the same root domain.
+- Live conformance test bench (`test/live/bench.test.ts` + `test/live/coverage-manifest.ts`, `pnpm test:live`) with explicit per-operation classification, unit-test existence verification, runtime coverage enforcement in `after()`, and staging write tests gated behind `KAIROS_LIVE_WRITES=1`.
+- Scrubbed staging response fixtures (`test/fixtures/staging/*.json`) and contract tests (`test/contracts.test.ts`).
+- Restructured `README.md` and focused guides under `docs/` (`v3-partner-guide.md`, `data-apis.md`, `perps.md`, `errors.md`, `live-testing.md`).
 
 ### Changed
 

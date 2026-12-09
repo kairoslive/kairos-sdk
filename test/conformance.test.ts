@@ -66,7 +66,53 @@ test("WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths", asyn
   await sdk.wallet.withdrawal(WALLET, "wd-1");
   assert.equal(calls[3].url, `https://exec.example/v3/wallets/${WALLET}/withdrawals/wd-1`);
 
-  await sdk.wallet.bridgeQuote(WALLET, { sourceChainId: 1, amount: "100" });
+  await sdk.wallet.bridgeQuote(WALLET, { sourceVenue: "polymarket", destinationVenue: "hyperliquid", amount: "100" });
   assert.equal(calls[4].method, "POST");
   assert.equal(calls[4].url, `https://exec.example/v3/wallets/${WALLET}/bridge-quote`);
+});
+
+test("PerpsClient automatically follows cell_url on 503 PERP_UNAVAILABLE within the same root domain", async () => {
+  const { impl: fetch, calls } = fakeFetch([
+    (c) => c.url.startsWith("https://exec.kairos.example/perps/account")
+      ? [503, {
+          error: "venue served by regional cell",
+          code: "PERP_UNAVAILABLE",
+          error_details: { code: "PERP_UNAVAILABLE", details: "cell_url=https://cell-eu.kairos.example" },
+        }]
+      : undefined,
+    (c) => c.url.startsWith("https://cell-eu.kairos.example/perps/account")
+      ? [200, { venue: "polymarket_perps", account: "0", equity: "100", available: "90", risk: "healthy" }]
+      : undefined,
+  ]);
+  const sdk = createKairos({
+    perps: {
+      executionUrl: "https://exec.kairos.example",
+      auth: { apiKey: { clientId: "c", apiKey: "k", apiSecret: "s" } },
+    },
+    fetch,
+  });
+  const account = await sdk.perps.account("polymarket_perps");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].url, "https://exec.kairos.example/perps/account?venue=polymarket_perps");
+  assert.equal(calls[1].url, "https://cell-eu.kairos.example/perps/account?venue=polymarket_perps");
+  assert.equal(account?.equity, "100");
+});
+
+test("PerpsClient refuses to follow cell_url to a different root domain", async () => {
+  const { impl: fetch, calls } = fakeFetch([
+    () => [503, {
+      error: "venue served by regional cell",
+      code: "PERP_UNAVAILABLE",
+      error_details: { code: "PERP_UNAVAILABLE", details: "cell_url=https://evil.otherdomain" },
+    }],
+  ]);
+  const sdk = createKairos({
+    perps: {
+      executionUrl: "https://exec.example",
+      auth: { apiKey: { clientId: "c", apiKey: "k", apiSecret: "s" } },
+    },
+    fetch,
+  });
+  await assert.rejects(() => sdk.perps.account("polymarket_perps"), /PERP_UNAVAILABLE|venue served/);
+  assert.equal(calls.length, 1);
 });

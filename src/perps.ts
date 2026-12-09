@@ -475,16 +475,23 @@ export class PerpsClient {
   readonly markets: PerpsMarketsClient;
   private readonly http: Http;
   private readonly authenticated: boolean;
+  private readonly baseUrl: string;
+  private readonly authHeaders: Record<string, string>;
+  private readonly execFetch: FetchLike;
+  private readonly cellClients = new Map<string, Http>();
 
   constructor(options: PerpsOptions = {}) {
     const hosts = PERPS_HOSTS[options.environment ?? "staging"];
     const fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));
     this.markets = new PerpsMarketsClient(options);
     this.authenticated = Boolean(options.auth);
+    this.baseUrl = options.executionUrl ?? hosts.executionUrl;
+    this.authHeaders = restAuthHeaders(options.auth);
+    this.execFetch = options.auth ? noRedirects(fetchImpl) : fetchImpl;
     this.http = new Http({
-      baseUrl: options.executionUrl ?? hosts.executionUrl,
-      headers: restAuthHeaders(options.auth),
-      fetch: options.auth ? noRedirects(fetchImpl) : fetchImpl,
+      baseUrl: this.baseUrl,
+      headers: this.authHeaders,
+      fetch: this.execFetch,
     });
   }
 
@@ -592,11 +599,26 @@ export class PerpsClient {
     return this.send("GET", path, { query, signal });
   }
 
-  private send<T>(method: "GET" | "POST" | "DELETE", path: string, opts: { query?: Query; body?: unknown; signal?: AbortSignal }): Promise<T> {
+  private async send<T>(method: "GET" | "POST" | "DELETE", path: string, opts: { query?: Query; body?: unknown; signal?: AbortSignal }): Promise<T> {
     if (!this.authenticated) {
-      return Promise.reject(new TypeError("perps execution calls need `auth`: pass { apiKey: { clientId, apiKey, apiSecret } }"));
+      throw new TypeError("perps execution calls need `auth`: pass { apiKey: { clientId, apiKey, apiSecret } }");
     }
-    return this.http.request<T>(method, path, opts);
+    try {
+      return await this.http.request<T>(method, path, opts);
+    } catch (err) {
+      const cellUrl = extractPerpCellUrl(err);
+      if (!cellUrl || !sameRootDomain(this.baseUrl, cellUrl)) throw err;
+      return await this.cellHttp(cellUrl).request<T>(method, path, opts);
+    }
+  }
+
+  private cellHttp(cellUrl: string): Http {
+    let client = this.cellClients.get(cellUrl);
+    if (!client) {
+      client = new Http({ baseUrl: cellUrl, headers: this.authHeaders, fetch: this.execFetch });
+      this.cellClients.set(cellUrl, client);
+    }
+    return client;
   }
 }
 
@@ -619,4 +641,32 @@ export function isPerpError(error: unknown, code: string): boolean {
   if (!(error instanceof KairosError)) return false;
   const details = (error.body as Partial<PerpErrorBody> | undefined)?.error_details;
   return error.code === code || details?.code === code;
+}
+
+/** Extracts `cell_url=<base URL>` from a `503 PERP_UNAVAILABLE` error when the executor names the owning regional cell. */
+export function extractPerpCellUrl(error: unknown): string | undefined {
+  if (!(error instanceof KairosError) || error.status !== 503 || !isPerpError(error, "PERP_UNAVAILABLE")) return undefined;
+  const details = (error.body as Partial<PerpErrorBody> | undefined)?.error_details?.details;
+  if (typeof details !== "string") return undefined;
+  const match = /(?:^|[\s,;])cell_url=(https?:\/\/[^\s,;]+)/.exec(details);
+  if (!match) return undefined;
+  try {
+    return new URL(match[1]).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+function sameRootDomain(baseUrl: string, targetUrl: string): boolean {
+  try {
+    const base = new URL(baseUrl);
+    const target = new URL(targetUrl);
+    if (base.protocol !== target.protocol) return false;
+    const baseParts = base.hostname.toLowerCase().split(".");
+    const targetParts = target.hostname.toLowerCase().split(".");
+    if (baseParts.length < 2 || targetParts.length < 2) return false;
+    return baseParts.slice(-2).join(".") === targetParts.slice(-2).join(".");
+  } catch {
+    return false;
+  }
 }

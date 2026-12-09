@@ -1,0 +1,68 @@
+{
+  "markets": [
+    {
+      "id": "KXNBAGAME-26DEC08BOSATL-BOS",
+      "ticker": "KXNBAGAME-26DEC08BOSATL-BOS",
+      "event_id": "KXNBAGAME-26DEC08BOSATL",
+      "eventTitle": "Boston vs Atlanta",
+      "title": "Boston vs Atlanta",
+      "price": 0.985,
+      "volume": 9995944,
+      "volume24h": 5050262.46,
+      "volume1h": 2766510.95,
+      "volume1hRank": 2766510.95,
+      "liquidity": 5986167.92,
+      "rewardRate": 0,
+      "provider": "kalshi",
+      "status": "open",
+      "expiration": "2026-12-11T00:00:00Z",
+      "category": "sports",
+      "image": "https://kalshi-public-docs.s3.amazonaws.com/series-images-webp/KXNBAGAME.webp",
+      "icon": null,
+      "isGrouped": true,
+      "outcomes": [
+        {
+          "id": "KXNBAGAME-26DEC08BOSATL-BOS",
+          "ticker": "KXNBAGAME-26DEC08BOSATL-BOS",
+          "title": "Boston wins",
+          "outcomeLabel": "Boston",
+          "price": 0.985,
+          "volume": 3022481,
+          "volumeTotal": 3022481,
+          "volume24h": 2552708.11,
+          "volume1h": 1434778.84,
+          "volume1hRank": 1434778.84,
+          "token_id": null,
+          "condition_id": null,
+          "rewardRate": 0,
+          "liquidity": 2574246.31,
+          "openInterest": 5056551.28
+        },
+        {
+          "id": "KXNBAGAME-26DEC08BOSATL-ATL",
+          "ticker": "KXNBAGAME-26DEC08BOSATL-ATL",
+          "title": "Atlanta wins",
+          "outcomeLabel": "Atlanta",
+          "price": 0.015,
+          "volume": 6973463,
+          "volumeTotal": 6973463,
+          "volume24h": 2497554.35,
+          "volume1h": 1331732.11,
+          "volume1hRank": 1331732.11,
+          "token_id": null,
+          "condition_id": null,
+          "rewardRate": 0,
+          "liquidity": 3411921.61,
+          "openInterest": 9040923.12
+        }
+      ],
+      "bookUnavailable": false,
+      "openInterest": 14097474.399999999,
+      "vitalsUpdatedAt": "2026-12-09T02:14:58.480910+00:00"
+    }
+  ],
+  "total": 32,
+  "offset": 0,
+  "limit": 1,
+  "timestamp": "2026-12-09T02:14:58.481529+00:00"
+}

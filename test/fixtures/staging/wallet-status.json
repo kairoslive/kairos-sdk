@@ -1,0 +1,63 @@
+{
+  "balance": "0",
+  "next": "setup",
+  "ready": false,
+  "tradingWallet": "0x94bf330955a0b957662feaf878de77bf25f76cd9",
+  "venues": {
+    "hyperliquid": {
+      "balance": "2.000002",
+      "currency": "USDC",
+      "next": "setup",
+      "ready": false,
+      "tradingWallet": "0x0000000000000000000000000000000000000001",
+      "venueDetail": {
+        "chainId": "0xa4b1",
+        "network": "Mainnet"
+      }
+    },
+    "kalshi": {
+      "asOf": "2026-12-09T02:14:58.979Z",
+      "available": true,
+      "balance": "109.25",
+      "currency": "USD",
+      "next": "setup",
+      "ready": false,
+      "tradingWallet": null,
+      "venueDetail": {
+        "balanceCents": 10925,
+        "configured": true,
+        "hasPublicKey": false,
+        "portfolioValue": "0",
+        "readKeyId": "490ff49f-ea45-4d4e-a9ae-4fcbccfddd44",
+        "subaccount": 0,
+        "tradingKeyId": null
+      }
+    },
+    "polymarket": {
+      "asOf": "2026-12-09T02:14:58.980Z",
+      "balance": "0",
+      "currency": "pUSD",
+      "next": "setup",
+      "ready": false,
+      "tradingWallet": "0x94bf330955a0b957662feaf878de77bf25f76cd9",
+      "venueDetail": {
+        "chainId": "0x89"
+      }
+    },
+    "predictfun": {
+      "asOf": "2026-12-09T02:14:58.980Z",
+      "balance": "117770.785764130263169821",
+      "currency": "USDT",
+      "next": "setup",
+      "ready": false,
+      "tradingWallet": "0x0000000000000000000000000000000000000001",
+      "venueDetail": {
+        "chainId": "0x38",
+        "gasBalance": "35.131202187224990136",
+        "missingApprovals": 12,
+        "sessionExpiresAt": null
+      }
+    }
+  },
+  "wallet": "0x0000000000000000000000000000000000000001"
+}

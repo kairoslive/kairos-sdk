@@ -7,6 +7,7 @@ import { isTransient, marketRef, onChain, retryTransient, signWith, sleep, type 
 import { FeesClient } from "./fees.ts";
 import { TradePlansClient } from "./trade-plans.ts";
 import { OnchainIntentsClient } from "./onchain-intents.ts";
+import type { components as ExecutionComponents, operations as ExecutionOperations } from "./openapi/execution.ts";
 
 export { marketRef, type Eip1193Provider, type Eip1193Request, type MarketRef } from "./common.ts";
 
@@ -666,29 +667,81 @@ export class WalletClient {
   }
 
   /** The wallet's perpetual orders. Logs in first if there is no usable token. */
-  perpOrders<T = unknown>(wallet: string, opts: { venue?: string; open?: boolean; limit?: number } & CallOptions = {}): Promise<T> {
-    const query: Query = { venue: opts.venue, open: opts.open ? "true" : undefined, limit: opts.limit };
-    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/perp-orders`, { query, signal: opts.signal }, true);
+  perpOrders(
+    wallet: string,
+    opts: { venue?: ExecutionComponents["schemas"]["WalletPerpVenue"]; open?: boolean; limit?: number; clientOrderId?: string } & CallOptions = {},
+  ): Promise<ExecutionComponents["schemas"]["WalletPerpOrdersResponse"]> {
+    const query: Query = {
+      venue: opts.venue,
+      open: opts.open !== undefined ? String(opts.open) : undefined,
+      limit: opts.limit,
+      clientOrderId: opts.clientOrderId,
+    };
+    return this.callerRequest<ExecutionComponents["schemas"]["WalletPerpOrdersResponse"]>(
+      wallet,
+      "GET",
+      `/v3/wallets/${encodeURIComponent(wallet)}/perp-orders`,
+      { query, signal: opts.signal },
+      true,
+    );
   }
 
   /** The wallet's perpetual portfolio (margin, positions, and balances). Logs in first if there is no usable token. */
-  perpPortfolio<T = unknown>(wallet: string, opts: { venue?: string } & CallOptions = {}): Promise<T> {
-    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/perp-portfolio`, { query: { venue: opts.venue }, signal: opts.signal }, true);
+  perpPortfolio(
+    wallet: string,
+    opts: { venue?: ExecutionComponents["schemas"]["WalletPerpVenue"] } & CallOptions = {},
+  ): Promise<ExecutionComponents["schemas"]["WalletPerpPortfolio"]> {
+    return this.callerRequest<ExecutionComponents["schemas"]["WalletPerpPortfolio"]>(
+      wallet,
+      "GET",
+      `/v3/wallets/${encodeURIComponent(wallet)}/perp-portfolio`,
+      { query: { venue: opts.venue }, signal: opts.signal },
+      true,
+    );
   }
 
   /** Status of a perpetual margin transfer. Logs in first if there is no usable token. */
-  perpTransfer<T = unknown>(wallet: string, id: string, opts: CallOptions = {}): Promise<T> {
-    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/perp-transfers/${encodeURIComponent(id)}`, { signal: opts.signal }, true);
+  perpTransfer(
+    wallet: string,
+    id: string,
+    opts: CallOptions = {},
+  ): Promise<ExecutionComponents["schemas"]["WalletPerpTransfer"]> {
+    return this.callerRequest<ExecutionComponents["schemas"]["WalletPerpTransfer"]>(
+      wallet,
+      "GET",
+      `/v3/wallets/${encodeURIComponent(wallet)}/perp-transfers/${encodeURIComponent(id)}`,
+      { signal: opts.signal },
+      true,
+    );
   }
 
   /** Status of a wallet withdrawal. Logs in first if there is no usable token. */
-  withdrawal<T = unknown>(wallet: string, id: string, opts: CallOptions = {}): Promise<T> {
-    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/withdrawals/${encodeURIComponent(id)}`, { signal: opts.signal }, true);
+  withdrawal(
+    wallet: string,
+    id: string,
+    opts: CallOptions = {},
+  ): Promise<ExecutionComponents["schemas"]["WalletWithdrawal"]> {
+    return this.callerRequest<ExecutionComponents["schemas"]["WalletWithdrawal"]>(
+      wallet,
+      "GET",
+      `/v3/wallets/${encodeURIComponent(wallet)}/withdrawals/${encodeURIComponent(id)}`,
+      { signal: opts.signal },
+      true,
+    );
   }
 
   /** Preview a cross-chain bridge quote for funding the wallet. */
-  bridgeQuote<T = unknown>(wallet: string, body: Record<string, unknown>, opts: CallOptions = {}): Promise<T> {
-    return this.http.post<T>(`/v3/wallets/${encodeURIComponent(wallet)}/bridge-quote`, body, undefined, this.signalFor(opts));
+  bridgeQuote(
+    wallet: string,
+    body: ExecutionOperations["previewWalletBridge"]["requestBody"]["content"]["application/json"],
+    opts: CallOptions = {},
+  ): Promise<ExecutionOperations["previewWalletBridge"]["responses"][200]["content"]["application/json"]> {
+    return this.http.post<ExecutionOperations["previewWalletBridge"]["responses"][200]["content"]["application/json"]>(
+      `/v3/wallets/${encodeURIComponent(wallet)}/bridge-quote`,
+      body,
+      undefined,
+      this.signalFor(opts),
+    );
   }
 
   /**

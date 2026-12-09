@@ -228,6 +228,7 @@ export {
   PerpHistoryIncompleteError,
   PERPS_HOSTS,
   exactDecimal,
+  extractPerpCellUrl,
   isPerpError,
   newClientOrderId,
   type PerpAccount,
