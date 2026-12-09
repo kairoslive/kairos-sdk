@@ -140,6 +140,42 @@ export class MarketDataClient extends RestClient<MarketDataPaths> {
     return this.marketHttp.get<Market>(marketPath(provider, marketId), undefined, undefined, opts.signal);
   }
 
+  /** Point-in-time orderbook snapshot for a single market. */
+  orderbook(
+    provider: MarketDataPaths["/v1/markets/{provider}/{market_id}/orderbook"]["get"]["parameters"]["path"]["provider"],
+    marketId: string,
+    opts: { depth?: number } & CallOptions = {},
+  ) {
+    return this.request("GET", "/v1/markets/{provider}/{market_id}/orderbook", {
+      path: { provider, market_id: marketId },
+      query: opts.depth !== undefined ? { depth: opts.depth } : undefined,
+      signal: opts.signal,
+    });
+  }
+
+  /** Point-in-time catalog snapshot for incremental sync. */
+  catalogSnapshot(
+    provider: components["parameters"]["CatalogProvider"],
+    opts: { limit?: number; pageToken?: string } & CallOptions = {},
+  ) {
+    return this.request("GET", "/v1/catalog/snapshot", {
+      query: { provider, limit: opts.limit, page_token: opts.pageToken },
+      signal: opts.signal,
+    });
+  }
+
+  /** Incremental catalog changes since a cursor from `catalogSnapshot` or a previous `catalogChanges` call. */
+  catalogChanges(
+    provider: components["parameters"]["CatalogProvider"],
+    cursor: string,
+    opts: { limit?: number } & CallOptions = {},
+  ) {
+    return this.request("GET", "/v1/catalog/changes", {
+      query: { provider, cursor, limit: opts.limit },
+      signal: opts.signal,
+    });
+  }
+
   /** Up to 200 markets from one provider. */
   batch(provider: Provider, marketIds: readonly string[], opts: CallOptions = {}): Promise<MarketBatchPage> {
     return this.marketHttp.post("/v1/markets/batch", { provider, market_ids: marketIds }, undefined, opts.signal);

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+### Added
+
+- `kairos.markets.orderbook(provider, marketId, opts?)`, `kairos.markets.catalogSnapshot(provider, opts?)`, and `kairos.markets.catalogChanges(provider, cursor, opts?)` for point-in-time orderbooks and incremental catalog sync.
+- `kairos.wallet.perpOrders`, `kairos.wallet.perpPortfolio`, `kairos.wallet.perpTransfer`, `kairos.wallet.withdrawal`, and `kairos.wallet.bridgeQuote` for v3 partner wallet perps, withdrawals, and bridge quotes.
+- Live conformance test bench (`test/live/bench.test.ts` + `test/live/coverage-manifest.ts`, `pnpm test:live`) that verifies 100% OpenAPI operation and public SDK method coverage, runs read-only checks by default, gates safe staging writes behind `KAIROS_LIVE_WRITES=1`, and prints a per-endpoint latency/status summary.
+- `docs/live-testing.md` documenting how to run the live test bench against production and staging.
+
+### Changed
+
+- Regenerated OpenAPI TypeScript definitions (`src/openapi/{data,execution,market-data,perps-execution,perps-market-data}.ts`) from the current Kairos API specifications.
+
 ## 0.6.0
 
 ### Added

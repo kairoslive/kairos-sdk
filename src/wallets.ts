@@ -665,6 +665,32 @@ export class WalletClient {
     return this.callerRequest<PositionsPage>(wallet, "GET", `/v3/wallets/${wallet}/positions`, { query: { venue: opts.venue }, signal: opts.signal }, true);
   }
 
+  /** The wallet's perpetual orders. Logs in first if there is no usable token. */
+  perpOrders<T = unknown>(wallet: string, opts: { venue?: string; open?: boolean; limit?: number } & CallOptions = {}): Promise<T> {
+    const query: Query = { venue: opts.venue, open: opts.open ? "true" : undefined, limit: opts.limit };
+    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/perp-orders`, { query, signal: opts.signal }, true);
+  }
+
+  /** The wallet's perpetual portfolio (margin, positions, and balances). Logs in first if there is no usable token. */
+  perpPortfolio<T = unknown>(wallet: string, opts: { venue?: string } & CallOptions = {}): Promise<T> {
+    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/perp-portfolio`, { query: { venue: opts.venue }, signal: opts.signal }, true);
+  }
+
+  /** Status of a perpetual margin transfer. Logs in first if there is no usable token. */
+  perpTransfer<T = unknown>(wallet: string, id: string, opts: CallOptions = {}): Promise<T> {
+    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/perp-transfers/${encodeURIComponent(id)}`, { signal: opts.signal }, true);
+  }
+
+  /** Status of a wallet withdrawal. Logs in first if there is no usable token. */
+  withdrawal<T = unknown>(wallet: string, id: string, opts: CallOptions = {}): Promise<T> {
+    return this.callerRequest<T>(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/withdrawals/${encodeURIComponent(id)}`, { signal: opts.signal }, true);
+  }
+
+  /** Preview a cross-chain bridge quote for funding the wallet. */
+  bridgeQuote<T = unknown>(wallet: string, body: Record<string, unknown>, opts: CallOptions = {}): Promise<T> {
+    return this.http.post<T>(`/v3/wallets/${encodeURIComponent(wallet)}/bridge-quote`, body, undefined, this.signalFor(opts));
+  }
+
   /**
    * A request that proves who is calling. With `siwe`, it carries the wallet's login token, logging in first when there is
    * no usable one and once more on a 401. Without it (API-key mode) the key is the proof; a token already held is still sent.

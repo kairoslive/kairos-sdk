@@ -80,6 +80,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/perps/history/positions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpPositionHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/perps/hyperliquid/builder-accounts": {
         parameters: {
             query?: never;
@@ -88,6 +104,54 @@ export type paths = {
             cookie?: never;
         };
         get: operations["listHyperliquidBuilderAccounts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/perps/hyperliquid/cancel-bracket-exit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelHyperliquidBracketExit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/perps/hyperliquid/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getHyperliquidPerpPosition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/perps/instruments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpInstruments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -202,6 +266,22 @@ export type paths = {
         get: operations["getKalshiMarginTransferStatus"];
         put?: never;
         post: operations["submitKalshiMarginTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/perps/leverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPerpLeverage"];
+        put?: never;
+        post: operations["setPerpLeverage"];
         delete?: never;
         options?: never;
         head?: never;
@@ -403,7 +483,7 @@ export type components = {
             url?: string | null;
         };
         OrderErrorActionType: "enable_trading" | "reenable_trading" | "update_policies" | "regenerate_api_key" | "contact_support" | "retry" | "review_order" | "adjust_price" | "adjust_size" | "browse_markets" | "refresh_market" | "create_new_order" | "add_funds" | "reduce_size" | "swap_usdc" | "add_matic" | "approve_usdc" | "approve_ctf" | "retry_approval" | "wait_and_retry" | "check_status" | "use_limit_order" | "update_kalshi_credentials" | "enable_bridge_funding";
-        OrderErrorCode: "AUTH_CREDENTIALS_NOT_FOUND" | "AUTH_CREDENTIALS_INVALID" | "AUTH_POLICY_OUTDATED" | "AUTH_INSUFFICIENT_SCOPE" | "AUTH_POLYMARKET_API_KEY_INVALID" | "AUTH_TURNKEY_WALLET_NOT_FOUND" | "AUTH_TURNKEY_AUTH_FAILED" | "AUTH_TURNKEY_SIGNING_FAILED" | "VALIDATION_INVALID_ORDER" | "VALIDATION_INVALID_PRICE" | "VALIDATION_INVALID_SIZE" | "VALIDATION_MARKET_NOT_FOUND" | "VALIDATION_TOKEN_NOT_FOUND" | "VALIDATION_ORDER_EXPIRED" | "VALIDATION_MARKET_NOT_SETTLED_ON_CHAIN" | "AUTH_IDENTITY_MISMATCH" | "FUNDS_INSUFFICIENT_USDC" | "FUNDS_INSUFFICIENT_GAS" | "FUNDS_INSUFFICIENT_TOTAL" | "FUNDS_INSUFFICIENT_BALANCE" | "FUNDS_COLLATERAL_LOCATION" | "ALLOWANCE_USDC_NOT_SET" | "ALLOWANCE_CTF_NOT_SET" | "ALLOWANCE_APPROVAL_FAILED" | "NETWORK_RPC_ERROR" | "NETWORK_TIMEOUT" | "NETWORK_HTTP_ERROR" | "NETWORK_ERROR" | "EXCHANGE_POLYMARKET_API_ERROR" | "EXCHANGE_POLYMARKET_UNAUTHORIZED" | "EXCHANGE_POLYMARKET_MARKET_CLOSED" | "EXCHANGE_POLYMARKET_RATE_LIMITED" | "EXCHANGE_KALSHI_API_ERROR" | "EXCHANGE_KALSHI_UNAUTHORIZED" | "EXCHANGE_KALSHI_MARKET_CLOSED" | "EXCHANGE_ERROR" | "EXCHANGE_UNSUPPORTED" | "CELL_UNAVAILABLE" | "SIGNATURE_EIP712_FAILED" | "SIGNATURE_ERROR" | "GAS_ESTIMATION_FAILED" | "TRANSACTION_FAILED" | "GAS_SPONSORSHIP_FAILED" | "TRANSACTION_TIMEOUT" | "MARKET_NOT_READY" | "MARKET_PAUSED" | "MARKET_INSUFFICIENT_LIQUIDITY" | "ORDERBOOK_UNAVAILABLE" | "MARKET_FOK_NOT_FILLED" | "MARKET_ORDER_SIZE_EXCEEDS_MAX" | "DATABASE_ERROR" | "DATABASE_CREDENTIAL_DECRYPTION_FAILED" | "INTERNAL_ERROR";
+        OrderErrorCode: "AUTH_CREDENTIALS_NOT_FOUND" | "AUTH_CREDENTIALS_INVALID" | "AUTH_POLICY_OUTDATED" | "AUTH_INSUFFICIENT_SCOPE" | "AUTH_POLYMARKET_API_KEY_INVALID" | "AUTH_TURNKEY_WALLET_NOT_FOUND" | "AUTH_TURNKEY_AUTH_FAILED" | "AUTH_TURNKEY_SIGNING_FAILED" | "VALIDATION_INVALID_ORDER" | "VALIDATION_INVALID_PRICE" | "VALIDATION_INVALID_SIZE" | "VALIDATION_MARKET_NOT_FOUND" | "VALIDATION_TOKEN_NOT_FOUND" | "VALIDATION_ORDER_EXPIRED" | "VALIDATION_MARKET_NOT_SETTLED_ON_CHAIN" | "AUTH_IDENTITY_MISMATCH" | "FUNDS_INSUFFICIENT_USDC" | "FUNDS_INSUFFICIENT_GAS" | "FUNDS_INSUFFICIENT_TOTAL" | "FUNDS_INSUFFICIENT_BALANCE" | "FUNDS_COLLATERAL_LOCATION" | "ALLOWANCE_USDC_NOT_SET" | "ALLOWANCE_CTF_NOT_SET" | "ALLOWANCE_APPROVAL_FAILED" | "NETWORK_RPC_ERROR" | "NETWORK_TIMEOUT" | "NETWORK_HTTP_ERROR" | "NETWORK_ERROR" | "EXCHANGE_POLYMARKET_API_ERROR" | "EXCHANGE_POLYMARKET_UNAUTHORIZED" | "EXCHANGE_POLYMARKET_MARKET_CLOSED" | "EXCHANGE_POLYMARKET_RATE_LIMITED" | "EXCHANGE_KALSHI_API_ERROR" | "EXCHANGE_KALSHI_UNAUTHORIZED" | "EXCHANGE_KALSHI_MARKET_CLOSED" | "EXCHANGE_ERROR" | "EXCHANGE_UNSUPPORTED" | "CELL_UNAVAILABLE" | "SIGNING_UNAVAILABLE" | "SIGNATURE_EIP712_FAILED" | "SIGNATURE_ERROR" | "GAS_ESTIMATION_FAILED" | "TRANSACTION_FAILED" | "GAS_SPONSORSHIP_FAILED" | "TRANSACTION_TIMEOUT" | "MARKET_NOT_READY" | "MARKET_PAUSED" | "MARKET_INSUFFICIENT_LIQUIDITY" | "ORDERBOOK_UNAVAILABLE" | "MARKET_FOK_NOT_FILLED" | "MARKET_ORDER_SIZE_EXCEEDS_MAX" | "DATABASE_ERROR" | "DATABASE_CREDENTIAL_DECRYPTION_FAILED" | "INTERNAL_ERROR" | "FORBIDDEN" | "REQUEST_INVALID" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE";
         OrderErrorDetails: {
             actions: components["schemas"]["OrderErrorAction"][];
             code: components["schemas"]["OrderErrorCode"];
@@ -411,7 +491,7 @@ export type components = {
             message: string;
             metadata?: {
                 [key: string]: unknown;
-            } | null;
+            };
         };
         OrderErrorResponse: {
             code?: string | null;
@@ -469,6 +549,23 @@ export type components = {
             next_cursor?: string | null;
             through_ms?: number | null;
         };
+        PerpInstrument: {
+            instrument: string;
+            margin_modes: components["schemas"]["PerpMarginMode"][];
+            max_leverage?: number | null;
+            max_market_notional?: string | null;
+            max_notional?: string | null;
+            min_notional?: string | null;
+            min_quantity?: string | null;
+            price_decimals?: number | null;
+            price_sig_figs?: number | null;
+            size_sig_figs?: number | null;
+            size_step: string;
+            status: "open" | "close_only" | "closed";
+            symbol?: string | null;
+            tick_size?: string | null;
+            venue: components["schemas"]["PerpVenue"];
+        };
         PerpKalshiBracket: {
             anchor_order_id?: string | null;
             client_trigger_id?: string | null;
@@ -509,6 +606,23 @@ export type components = {
             outcome: "accepted" | "refused" | "retryable" | "unconfirmed";
             transfer_id?: string;
         };
+        PerpLeverage: {
+            account: string;
+            available_to_trade?: string[];
+            instrument: string;
+            leverage: number;
+            margin_mode: components["schemas"]["PerpMarginMode"];
+            max_leverage: number;
+            venue: components["schemas"]["PerpVenue"];
+        };
+        PerpLeverageRequest: {
+            account: string;
+            instrument: string;
+            leverage: number;
+            margin_mode?: components["schemas"]["PerpMarginMode"];
+            venue: components["schemas"]["PerpVenue"];
+        };
+        PerpMarginMode: "cross" | "isolated";
         PerpOrder: {
             account: string;
             avg_fill_price?: string | null;
@@ -549,6 +663,9 @@ export type components = {
             instrument: string;
             kind: "market" | "limit";
             leverage?: number;
+            margin_funding?: {
+                max_amount: string;
+            };
             margin_mode?: "cross" | "isolated";
             post_only: boolean;
             price?: string;
@@ -585,12 +702,46 @@ export type components = {
             fees: string;
             funding: string;
             instrument: string;
+            isolated_margin?: string | null;
+            leverage?: number | null;
             liquidation_price?: string | null;
+            margin_mode?: components["schemas"]["PerpMarginMode"] | null;
             opened_at?: string | null;
             quantity: string;
             realized_pnl: string;
             updated_at: string;
             venue?: components["schemas"]["PerpVenue"] | null;
+        };
+        PerpPositionHistory: {
+            account: string;
+            close_observed: boolean;
+            closed_at?: string | null;
+            entry_price?: string | null;
+            exit_price?: string | null;
+            fees: string;
+            fill_count: number;
+            id: string;
+            instrument: string;
+            isolated_margin?: string | null;
+            last_fill_at: string;
+            leverage?: number | null;
+            liquidated: boolean;
+            liquidation_price?: string | null;
+            margin_mode?: components["schemas"]["PerpMarginMode"] | null;
+            max_leverage?: number | null;
+            open_observed: boolean;
+            opened_at: string;
+            order_ids: string[];
+            realized_pnl: string;
+            side: "long" | "short";
+            size: string;
+            venue: string | null;
+        };
+        PerpPositionHistoryPage: {
+            complete: boolean;
+            items: components["schemas"]["PerpPositionHistory"][];
+            next_cursor?: string | null;
+            recorded: boolean;
         };
         PerpVenue: "kalshi_margin" | "polymarket_perps" | "hyperliquid_perps";
         PerpVenueAccountRequest: {
@@ -631,6 +782,14 @@ export type components = {
             };
             content: {
                 "application/json": components["schemas"]["OrderErrorResponse"] | components["schemas"]["OrderSimpleErrorResponse"];
+            };
+        };
+        PerpRateLimited: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["OrderSimpleErrorResponse"];
             };
         };
         PerpUnavailable: {
@@ -791,6 +950,33 @@ export interface operations {
             503: components["responses"]["PerpUnavailable"];
         };
     };
+    listPerpPositionHistory: {
+        parameters: {
+            query: {
+                cursor?: components["parameters"]["PerpCursor"];
+                limit?: components["parameters"]["PerpPageLimit"];
+                venue: components["parameters"]["PerpVenueQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerpPositionHistoryPage"];
+                };
+            };
+            400: components["responses"]["PerpBadRequest"];
+            401: components["responses"]["ExecUnauthorized"];
+            403: components["responses"]["PerpForbidden"];
+            503: components["responses"]["PerpUnavailable"];
+        };
+    };
     listHyperliquidBuilderAccounts: {
         parameters: {
             query: {
@@ -813,6 +999,105 @@ export interface operations {
             400: components["responses"]["PerpBadRequest"];
             401: components["responses"]["ExecUnauthorized"];
             403: components["responses"]["PerpForbidden"];
+            503: components["responses"]["PerpUnavailable"];
+        };
+    };
+    cancelHyperliquidBracketExit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerpOrderRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerpOrder"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            401: components["responses"]["ExecUnauthorized"];
+            403: components["responses"]["PerpForbidden"];
+            502: components["responses"]["PerpBadGateway"];
+            503: components["responses"]["PerpUnavailable"];
+        };
+    };
+    getHyperliquidPerpPosition: {
+        parameters: {
+            query: {
+                account: string;
+                instrument: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            400: components["responses"]["PerpBadRequest"];
+            401: components["responses"]["ExecUnauthorized"];
+            403: components["responses"]["PerpForbidden"];
+            429: components["responses"]["PerpRateLimited"];
+            502: components["responses"]["PerpBadGateway"];
+            503: components["responses"]["PerpUnavailable"];
+        };
+    };
+    listPerpInstruments: {
+        parameters: {
+            query: {
+                instrument?: string;
+                venue: components["parameters"]["PerpVenueQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerpInstrument"][];
+                };
+            };
+            400: components["responses"]["PerpBadRequest"];
+            401: components["responses"]["ExecUnauthorized"];
+            403: components["responses"]["PerpForbidden"];
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            429: components["responses"]["PerpRateLimited"];
+            502: components["responses"]["PerpBadGateway"];
             503: components["responses"]["PerpUnavailable"];
         };
     };
@@ -1096,6 +1381,64 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            503: components["responses"]["PerpUnavailable"];
+        };
+    };
+    getPerpLeverage: {
+        parameters: {
+            query: {
+                account?: components["parameters"]["PerpAccountQuery"];
+                instrument: string;
+                venue: components["parameters"]["PerpVenueQuery"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerpLeverage"];
+                };
+            };
+            400: components["responses"]["PerpBadRequest"];
+            401: components["responses"]["ExecUnauthorized"];
+            403: components["responses"]["PerpForbidden"];
+            429: components["responses"]["PerpRateLimited"];
+            502: components["responses"]["PerpBadGateway"];
+            503: components["responses"]["PerpUnavailable"];
+        };
+    };
+    setPerpLeverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PerpLeverageRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerpLeverage"];
+                };
+            };
+            400: components["responses"]["PerpBadRequest"];
+            401: components["responses"]["ExecUnauthorized"];
+            403: components["responses"]["PerpForbidden"];
+            429: components["responses"]["PerpRateLimited"];
+            502: components["responses"]["PerpBadGateway"];
             503: components["responses"]["PerpUnavailable"];
         };
     };
@@ -1450,7 +1793,10 @@ export interface operations {
     };
     listPerpPositions: {
         parameters: {
-            query?: never;
+            query?: {
+                account?: string;
+                venue?: components["schemas"]["PerpVenue"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

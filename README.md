@@ -6,6 +6,8 @@ One TypeScript package for Kairos market data, Discover, streaming, trading, per
 npm install @kairos.trade/sdk
 ```
 
+> **Integrators:** Start with the **v3 partner integration suite** (`kairos.wallet`) for self-custody wallet trading, and **Kairos data APIs** (`kairos.markets`, `kairos.data`, `kairos.stream`) for market data, orderbooks, catalog sync, and discovery. See [docs/live-testing.md](docs/live-testing.md) for running the live conformance bench against staging or production.
+
 ## Market data
 
 Public, no key.
