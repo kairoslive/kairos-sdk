@@ -63,8 +63,39 @@ test("staging fixture: perps-snapshot conforms to PerpSnapshot", () => {
   assert.equal(typeof snap.venue_instrument_id, "string");
 });
 
-test("staging fixture: wallet-status conforms to WalletStatus with synthetic address", () => {
+const SYNTHETIC_ADDRESSES = new Set([
+  "0x0000000000000000000000000000000000000001",
+  "0x0000000000000000000000000000000000000002",
+]);
+const SYNTHETIC_KEY_IDS = new Set([
+  "00000000-0000-0000-0000-000000000001",
+]);
+
+function assertNoRealSecretsOrAddresses(value: unknown, path = "$"): void {
+  if (typeof value === "string") {
+    if (/^0x[0-9a-fA-F]{40}$/.test(value)) {
+      assert.ok(SYNTHETIC_ADDRESSES.has(value.toLowerCase()), `non-synthetic address at ${path}: ${value}`);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    value.forEach((item, i) => assertNoRealSecretsOrAddresses(item, `${path}[${i}]`));
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const [k, v] of Object.entries(value)) {
+      const childPath = `${path}.${k}`;
+      if (/(keyid|apikey|secret|token)/i.test(k) && typeof v === "string") {
+        assert.ok(SYNTHETIC_KEY_IDS.has(v), `non-synthetic key/secret field at ${childPath}: ${v}`);
+      }
+      assertNoRealSecretsOrAddresses(v, childPath);
+    }
+  }
+}
+
+test("staging fixture: wallet-status conforms to WalletStatus with synthetic identifiers only", () => {
   const status = loadFixture<WalletStatus>("wallet-status");
   assert.equal(status.wallet.toLowerCase(), "0x0000000000000000000000000000000000000001");
   assert.equal(typeof status.ready, "boolean");
+  assertNoRealSecretsOrAddresses(status);
 });

@@ -18,13 +18,25 @@ export interface LocalSigner {
   provider: Eip1193Provider;
 }
 
+function runCast(castBin: string, args: string[], privateKey: string, label: string): string {
+  try {
+    return execFileSync(castBin, args, {
+      encoding: "utf8",
+      env: { ...process.env, ETH_PRIVATE_KEY: privateKey },
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+  } catch {
+    throw new Error(`cast ${label} failed`);
+  }
+}
+
 export function createCastSignerFromKeyFile(keyFile: string): LocalSigner {
   const privateKey = readFileSync(keyFile, "utf8").trim();
   if (!/^(0x)?[0-9a-fA-F]{64}$/.test(privateKey)) {
     throw new Error("Wallet key file does not contain a valid 32-byte hex private key");
   }
   const castBin = findCast();
-  const address = execFileSync(castBin, ["wallet", "address", "--private-key", privateKey], { encoding: "utf8" }).trim().toLowerCase();
+  const address = runCast(castBin, ["wallet", "address"], privateKey, "wallet address").toLowerCase();
   let chainIdHex = "0x89"; // Polygon default
 
   const provider: Eip1193Provider = {
@@ -48,11 +60,11 @@ export function createCastSignerFromKeyFile(keyFile: string): LocalSigner {
         case "personal_sign": {
           const rawMsg = String(params[0] ?? "");
           const msg = rawMsg.startsWith("0x") ? Buffer.from(rawMsg.slice(2), "hex").toString("utf8") : rawMsg;
-          return execFileSync(castBin, ["wallet", "sign", "--private-key", privateKey, msg], { encoding: "utf8" }).trim();
+          return runCast(castBin, ["wallet", "sign", msg], privateKey, "personal_sign");
         }
         case "eth_signTypedData_v4": {
           const typedData = typeof params[1] === "string" ? params[1] : JSON.stringify(params[1]);
-          return execFileSync(castBin, ["wallet", "sign", "--private-key", privateKey, "--data", typedData], { encoding: "utf8" }).trim();
+          return runCast(castBin, ["wallet", "sign", "--data", typedData], privateKey, "eth_signTypedData_v4");
         }
         default:
           throw new Error(`Unsupported EIP-1193 method in live bench signer: ${method}`);

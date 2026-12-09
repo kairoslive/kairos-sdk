@@ -8,6 +8,8 @@ Official TypeScript SDK for Kairos prediction markets, perpetuals, market data, 
 pnpm add @kairos.trade/sdk
 ```
 
+> **Note:** Methods marked `(since 0.7.0)` — `markets.orderbook`, `markets.catalogSnapshot`, `markets.catalogChanges`, `wallet.perpOrders`, `wallet.perpPortfolio`, `wallet.perpTransfer`, `wallet.withdrawal`, `wallet.bridgeQuote`, and automatic regional cell routing — are in `0.7.0` (unreleased until published to npm; `0.5.0` on npm does not include them).
+
 ## Choose Your Integration
 
 | Integration | Client | Auth | Guide |
@@ -37,7 +39,7 @@ const sdk = createKairos({
   },
 });
 
-const wallet = "0x0000000000000000000000000000000000000001";
+const [wallet] = (await window.ethereum.request({ method: "eth_requestAccounts" })) as string[];
 
 // 1. Check onboarding status
 const status = await sdk.wallet.status(wallet);
@@ -49,7 +51,7 @@ await sdk.wallet.login(wallet);
 const { markets } = await sdk.markets.list("polymarket", { limit: 1 });
 const market = markets[0];
 
-// 4. Place a resting GTC limit order (price is 0–1)
+// 4. Place a resting post-only GTC limit order (price is 0–1)
 const placed = await sdk.wallet.order(wallet, {
   market: market.condition_id!,
   outcome: "Yes",
@@ -57,6 +59,7 @@ const placed = await sdk.wallet.order(wallet, {
   price: "0.01",
   size: "5",
   timeInForce: "GTC",
+  postOnly: true,
 });
 
 // 5. Read open orders and cancel
@@ -90,7 +93,7 @@ const stream = sdk.stream({
 
 `sdk.perps` covers Hyperliquid Perps (`hyperliquid_perps`), Polymarket Perps (`polymarket_perps`), and Kalshi Margin (`kalshi_margin`).
 
-When a central execution host does not serve a venue directly, it returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` in `error_details.details`. `PerpsClient` automatically extracts `cell_url` (within the same root domain) and routes the request to that regional cell. See [docs/perps.md](docs/perps.md) for details.
+When a central execution host does not serve a venue directly, it returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` in `error_details.details`. `PerpsClient` automatically extracts `cell_url` and routes the request to that regional cell only when its exact HTTPS origin matches the environment's allowlist (`PERPS_CELL_ORIGINS`, or explicit `trustedCellOrigins` for custom hosts; since 0.7.0). See [docs/perps.md](docs/perps.md) for details.
 
 ## Errors, Retries & `outcomeUnknown`
 
@@ -105,7 +108,8 @@ When `err.outcomeUnknown === true` (e.g., 5xx or network timeout on a write), **
 
 ## Price Scales (`0–100` vs `0–1`)
 
-- **Market Data / Orderbooks** (`/v1/markets`, `/v1/candles`, `/v1/trades`): prices are in **cents / percentage points (`0–100`)** unless otherwise noted by the venue.
+- **REST Orderbooks** (`/v1/markets/{provider}/{market_id}/orderbook`, since 0.7.0): prices are **`0–1`** decimal strings (e.g. `"0.025"`).
+- **Market Data Lists, Candles & Trades** (`/v1/markets`, `/v1/candles`, `/v1/trades`): prices are in **cents / percentage points (`0–100`)** unless otherwise noted by the venue.
 - **Wallet `/v3` Orders** (`sdk.wallet.order`): prices are decimal probabilities in **`0–1`** (pass strings like `"0.01"` or `"0.55"` to avoid floating-point rounding).
 
 ## Documentation

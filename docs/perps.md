@@ -28,4 +28,4 @@ Venues such as `hyperliquid_perps` and `polymarket_perps` are served by regional
 - `code: "PERP_UNAVAILABLE"`
 - `error_details.details` containing `cell_url=<base URL>`
 
-`PerpsClient` automatically extracts `cell_url` (using `extractPerpCellUrl`) and retries the request against that regional cell, provided it shares the same root domain as your configured `executionUrl`. You can also call `extractPerpCellUrl(err)` directly if you inspect errors yourself.
+`PerpsClient` automatically extracts `cell_url` (using `extractPerpCellUrl`) and retries the request against that regional cell only if its exact HTTPS origin is in the environment's allowlist (`PERPS_CELL_ORIGINS` for standard Kairos hosts, or explicit `trustedCellOrigins` for custom `executionUrl` values; since 0.7.0). Otherwise, it rethrows the original `503` error. You can also call `extractPerpCellUrl(err)` and `resolveTrustedCellOrigins(baseUrl)` directly if you inspect errors yourself.

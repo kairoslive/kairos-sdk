@@ -27,7 +27,7 @@ const sdk = createKairos({
    - `sdk.wallet.cancel(wallet, [orderId])` cancels one or more open orders.
 5. **Low-level action control**: `startAction`, `getAction`, `answerAction`, and `resumeAction` let you inspect or pause between signing steps.
 
-## Typed Perps, Withdrawals & Bridge Quotes
+## Typed Perps, Withdrawals & Bridge Quotes (since 0.7.0)
 
 ```ts
 const perpOrders = await sdk.wallet.perpOrders(wallet, { venue: "hyperliquid_perps", open: true, limit: 20 });
@@ -39,4 +39,4 @@ const quote = await sdk.wallet.bridgeQuote(wallet, {
 });
 ```
 
-If `/v3/wallets/{address}/perp-orders` or `/perp-portfolio` returns `503` with `{ cell_url }`, retry the same call against a `WalletClient` configured with `baseUrl: cell_url`.
+If `/v3/wallets/{address}/perp-orders` or `/perp-portfolio` returns `503` with `{ cell_url }`, validate that `new URL(cell_url).origin` is in `resolveTrustedCellOrigins(baseUrl)` (the exact HTTPS allowlist for your environment) before retrying against a `WalletClient` configured with `baseUrl: cell_url`. Never forward credentials to an unverified origin.

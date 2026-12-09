@@ -6,10 +6,21 @@
 
 - `kairos.markets.orderbook(provider, marketId, opts?)`, `kairos.markets.catalogSnapshot(provider, opts?)`, and `kairos.markets.catalogChanges(provider, cursor, opts?)` for point-in-time orderbooks and incremental catalog sync.
 - `kairos.wallet.perpOrders`, `kairos.wallet.perpPortfolio`, `kairos.wallet.perpTransfer`, `kairos.wallet.withdrawal`, and `kairos.wallet.bridgeQuote` (fully typed from generated OpenAPI schemas) for v3 partner wallet perps, withdrawals, and bridge quotes.
-- Automatic regional cell routing in `PerpsClient` (plus exported `extractPerpCellUrl(error)`) when the central execution host returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` on the same root domain.
+- Automatic regional cell routing in `PerpsClient` (plus exported `PERPS_CELL_ORIGINS`, `resolveTrustedCellOrigins`, and `extractPerpCellUrl(error)`) when the central execution host returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` matching the environment's exact HTTPS cell allowlist (or explicit `trustedCellOrigins` for custom hosts).
 - Live conformance test bench (`test/live/bench.test.ts` + `test/live/coverage-manifest.ts`, `pnpm test:live`) with explicit per-operation classification, unit-test existence verification, runtime coverage enforcement in `after()`, and staging write tests gated behind `KAIROS_LIVE_WRITES=1`.
 - Scrubbed staging response fixtures (`test/fixtures/staging/*.json`) and contract tests (`test/contracts.test.ts`).
 - Restructured `README.md` and focused guides under `docs/` (`v3-partner-guide.md`, `data-apis.md`, `perps.md`, `errors.md`, `live-testing.md`).
+
+### Breaking
+
+Regenerating the OpenAPI types removed four deprecated/decommissioned paths from `DataPaths` and `ExecutionPaths`:
+
+- `DataPaths`:
+  - `/sports/matching-markets` — removed; use `/v1/matched-markets` on `MarketDataPaths` (`sdk.markets`).
+  - `/sports/trending-matched` — removed; use `/v1/matched-markets` on `MarketDataPaths` (`sdk.markets`).
+- `ExecutionPaths`:
+  - `/exchanges/opinion/enable-trading` — removed (Opinion venue decommissioned; no replacement).
+  - `/exchanges/polymarket/enable-imported-trading` — removed; use `/v3/actions` `setup` (`sdk.wallet.setup`) or standard Polymarket enablement.
 
 ### Changed
 

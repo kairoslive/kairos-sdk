@@ -194,17 +194,17 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   "wallet.perpTransfer": {
     mode: "unit-only",
     reason: "Requires an existing perp transfer id",
-    unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths",
+    unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   },
   "wallet.withdrawal": {
     mode: "unit-only",
     reason: "Requires an existing withdrawal id",
-    unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths",
+    unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   },
   "wallet.bridgeQuote": {
     mode: "unit-only",
     reason: "Cross-chain bridge quote; verified via unit contract",
-    unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths",
+    unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   },
   "wallet.startAction": { mode: "live-write", sdkMethod: "wallet.startAction" },
   "wallet.getAction": { mode: "live-write", sdkMethod: "wallet.getAction" },
@@ -561,7 +561,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "execution:GET /v3/wallets/{address}": { mode: "live-read", sdkMethod: "wallet.status" },
   "execution:POST /v3/wallets/{address}/bridge-quote": unitOp(
     "Cross-chain bridge quote; verified via unit contract",
-    "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths",
+    "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   ),
   "execution:GET /v3/wallets/{address}/combos": { mode: "live-write", sdkMethod: "wallet.combos" },
   "execution:GET /v3/wallets/{address}/orders": { mode: "live-write", sdkMethod: "wallet.orders" },
@@ -573,7 +573,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "execution:GET /v3/wallets/{address}/perp-portfolio": { mode: "live-write", sdkMethod: "wallet.perpPortfolio" },
   "execution:GET /v3/wallets/{address}/perp-transfers/{id}": unitOp(
     "Requires an existing perp transfer id",
-    "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths",
+    "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   ),
   "execution:GET /v3/wallets/{address}/positions": { mode: "live-write", sdkMethod: "wallet.positions" },
   "execution:POST /v3/wallets/{address}/route-quote": unitOp(
@@ -582,7 +582,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   ),
   "execution:GET /v3/wallets/{address}/withdrawals/{id}": unitOp(
     "Requires an existing withdrawal id",
-    "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths",
+    "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   ),
 };
 

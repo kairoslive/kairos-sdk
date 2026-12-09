@@ -666,7 +666,7 @@ export class WalletClient {
     return this.callerRequest<PositionsPage>(wallet, "GET", `/v3/wallets/${wallet}/positions`, { query: { venue: opts.venue }, signal: opts.signal }, true);
   }
 
-  /** The wallet's perpetual orders. Logs in first if there is no usable token. */
+  /** The wallet's perpetual orders. In partner mode, logs in first if there is no usable token. */
   perpOrders(
     wallet: string,
     opts: { venue?: ExecutionComponents["schemas"]["WalletPerpVenue"]; open?: boolean; limit?: number; clientOrderId?: string } & CallOptions = {},
@@ -682,11 +682,11 @@ export class WalletClient {
       "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-orders`,
       { query, signal: opts.signal },
-      true,
+      !this.apiKeyMode,
     );
   }
 
-  /** The wallet's perpetual portfolio (margin, positions, and balances). Logs in first if there is no usable token. */
+  /** The wallet's perpetual portfolio (margin, positions, and balances). In partner mode, logs in first if there is no usable token. */
   perpPortfolio(
     wallet: string,
     opts: { venue?: ExecutionComponents["schemas"]["WalletPerpVenue"] } & CallOptions = {},
@@ -696,11 +696,11 @@ export class WalletClient {
       "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-portfolio`,
       { query: { venue: opts.venue }, signal: opts.signal },
-      true,
+      !this.apiKeyMode,
     );
   }
 
-  /** Status of a perpetual margin transfer. Logs in first if there is no usable token. */
+  /** Status of a perpetual margin transfer. In partner mode, logs in first if there is no usable token. */
   perpTransfer(
     wallet: string,
     id: string,
@@ -711,11 +711,11 @@ export class WalletClient {
       "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-transfers/${encodeURIComponent(id)}`,
       { signal: opts.signal },
-      true,
+      !this.apiKeyMode,
     );
   }
 
-  /** Status of a wallet withdrawal. Logs in first if there is no usable token. */
+  /** Status of a wallet withdrawal. In partner mode, logs in first if there is no usable token. */
   withdrawal(
     wallet: string,
     id: string,
@@ -726,21 +726,22 @@ export class WalletClient {
       "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/withdrawals/${encodeURIComponent(id)}`,
       { signal: opts.signal },
-      true,
+      !this.apiKeyMode,
     );
   }
 
-  /** Preview a cross-chain bridge quote for funding the wallet. */
+  /** Preview a cross-chain bridge quote for funding the wallet. Logs in first if there is no usable token. */
   bridgeQuote(
     wallet: string,
     body: ExecutionOperations["previewWalletBridge"]["requestBody"]["content"]["application/json"],
     opts: CallOptions = {},
   ): Promise<ExecutionOperations["previewWalletBridge"]["responses"][200]["content"]["application/json"]> {
-    return this.http.post<ExecutionOperations["previewWalletBridge"]["responses"][200]["content"]["application/json"]>(
+    return this.callerRequest<ExecutionOperations["previewWalletBridge"]["responses"][200]["content"]["application/json"]>(
+      wallet,
+      "POST",
       `/v3/wallets/${encodeURIComponent(wallet)}/bridge-quote`,
-      body,
-      undefined,
-      this.signalFor(opts),
+      { body, signal: opts.signal },
+      true,
     );
   }
 

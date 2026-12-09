@@ -33,6 +33,7 @@ import {
   newClientOrderId,
   PerpsClient,
   PerpsMarketsClient,
+  resolveTrustedCellOrigins,
   TraderClient,
   WalletClient,
   type ApiKeyCredentials,
@@ -63,6 +64,9 @@ const walletKeyFile = process.env.KAIROS_TEST_WALLET_KEY_FILE;
 
 if (liveWrites) {
   assert.equal(environment, "staging", "KAIROS_LIVE_WRITES=1 is only permitted against staging");
+  assert.equal(new URL(executionUrl).origin, "https://staging-execution.kairos.trade", "KAIROS_LIVE_WRITES=1 requires staging execution origin");
+  assert.equal(new URL(marketDataUrl).origin, "https://staging-md.kairos.trade", "KAIROS_LIVE_WRITES=1 requires staging market-data origin");
+  assert.equal(new URL(dataUrl).origin, "https://staging-data.kairos.trade", "KAIROS_LIVE_WRITES=1 requires staging data origin");
 }
 
 function loadApiKey(): ApiKeyCredentials | undefined {
@@ -327,20 +331,23 @@ test(`[${environment}] Market Data API: full read surface`, async () => {
       const snap = await record(
         "GET /v1/catalog/snapshot",
         { sdkMethods: ["markets.catalogSnapshot"], specOps: ["market-data:GET /v1/catalog/snapshot"] },
-        () => sdk.markets.catalogSnapshot("polymarket", { limit: 2 }),
+        async () => {
+          const res = await sdk.markets.catalogSnapshot("polymarket", { limit: 2 });
+          assert.ok(res && typeof res.cursor === "string" && res.cursor.length > 0, "catalogSnapshot must return a non-empty cursor");
+          assert.ok(Array.isArray(res.records), "catalogSnapshot must return a records array");
+          return res;
+        },
       );
-      if (snap.cursor) {
-        await record(
-          "GET /v1/catalog/changes",
-          { sdkMethods: ["markets.catalogChanges"], specOps: ["market-data:GET /v1/catalog/changes"] },
-          () => sdk.markets.catalogChanges("polymarket", snap.cursor, { limit: 2 }),
-        );
-      } else {
-        recordSkip("GET /v1/catalog/changes", "catalogSnapshot returned no cursor", {
-          sdkMethods: ["markets.catalogChanges"],
-          specOps: ["market-data:GET /v1/catalog/changes"],
-        });
-      }
+      await record(
+        "GET /v1/catalog/changes",
+        { sdkMethods: ["markets.catalogChanges"], specOps: ["market-data:GET /v1/catalog/changes"] },
+        async () => {
+          const res = await sdk.markets.catalogChanges("polymarket", snap.cursor, { limit: 2 });
+          assert.ok(res && typeof res.cursor === "string", "catalogChanges must return a cursor");
+          assert.ok(Array.isArray(res.changes), "catalogChanges must return a changes array");
+          return res;
+        },
+      );
     } catch (err) {
       if (err instanceof KairosError && (err.status === 401 || err.status === 403)) {
         results.pop();
@@ -942,14 +949,22 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
     { sdkMethods: ["wallet.combos"], specOps: ["execution:GET /v3/wallets/{address}/combos"] },
     () => writeSdk.wallet.combos(signer.address),
   );
+  const trustedWalletCells = resolveTrustedCellOrigins(executionUrl);
   const followWalletCell = async <T>(fn: (client: WalletClient) => Promise<T>): Promise<T> => {
     try {
       return await fn(writeSdk.wallet);
     } catch (err) {
-      const cellUrl = err instanceof KairosError && err.status === 503 ? (err.body as { cell_url?: string } | undefined)?.cell_url : undefined;
-      if (!cellUrl) throw err;
+      const rawCellUrl = err instanceof KairosError && err.status === 503 ? (err.body as { cell_url?: string } | undefined)?.cell_url : undefined;
+      if (!rawCellUrl) throw err;
+      let cellOrigin: string;
+      try {
+        cellOrigin = new URL(rawCellUrl).origin;
+      } catch {
+        throw err;
+      }
+      if (!trustedWalletCells.has(cellOrigin)) throw err;
       const cellSdk = createKairos({
-        wallet: { baseUrl: cellUrl, partnerId: partnerId!, provider: signer.provider },
+        wallet: { baseUrl: cellOrigin, partnerId: partnerId!, provider: signer.provider },
         fetch: benchFetch,
       });
       return await fn(cellSdk.wallet);
@@ -960,45 +975,43 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
     "GET /v3/wallets/{address}/perp-orders",
     { sdkMethods: ["wallet.perpOrders"], specOps: ["execution:GET /v3/wallets/{address}/perp-orders"] },
     async () => {
-      try {
-        await followWalletCell((w) => w.perpOrders(signer.address, { limit: 5 }));
-      } catch (err) {
-        if (err instanceof KairosError && (err.status === 404 || err.status === 409)) return;
-        throw err;
-      }
+      const res = await followWalletCell((w) => w.perpOrders(signer.address, { limit: 5 }));
+      assert.ok(res && Array.isArray(res.orders), "perpOrders must return an orders array");
     },
   );
   await record(
     "GET /v3/wallets/{address}/perp-portfolio",
     { sdkMethods: ["wallet.perpPortfolio"], specOps: ["execution:GET /v3/wallets/{address}/perp-portfolio"] },
     async () => {
-      try {
-        await followWalletCell((w) => w.perpPortfolio(signer.address));
-      } catch (err) {
-        if (err instanceof KairosError && (err.status === 404 || err.status === 409)) return;
-        throw err;
-      }
+      const res = await followWalletCell((w) => w.perpPortfolio(signer.address));
+      assert.ok(res && typeof res === "object", "perpPortfolio must return a portfolio object");
     },
   );
   await record(
     "GET /v3/fees (write wallet)",
     { sdkMethods: ["wallet.fees.summary"], specOps: ["execution:GET /v3/fees"] },
     async () => {
-      try {
-        await writeSdk.wallet.fees.summary(signer.address);
-      } catch (err) {
-        if (err instanceof KairosError && err.status === 409) return;
-        throw err;
-      }
+      const res = await writeSdk.wallet.fees.summary(signer.address);
+      assert.ok(res && typeof res === "object", "fees.summary must return a summary object");
     },
   );
 
-  // 3. Place resting GTC BUY limit at price 0.01, size 5 (<= $0.05 spend) on a liquid Polymarket market,
+  // 3. Place post-only GTD BUY limit at price 0.01, size 5 (<= $0.05 spend) on a liquid Polymarket market,
   //    read back via orders/ordersPage and action APIs, then cancel and confirm gone.
   assert.ok(sampledPolyConditionId, "need a sampled Polymarket condition_id for order write test");
+  const polyLimitPrice = 0.01;
+  const polyBook = await sdk.markets.orderbook("polymarket", sampledPolyMarketId, { depth: 1 });
+  const polyOutcomeBook = polyBook.outcomes?.find((o) => o.outcome?.toLowerCase() === sampledPolyOutcome.toLowerCase()) ?? polyBook.outcomes?.[0];
+  const bestAskRaw = polyOutcomeBook?.asks?.[0]?.price;
+  if (bestAskRaw !== undefined) {
+    const bestAsk = Number(bestAskRaw);
+    assert.ok(Number.isFinite(bestAsk) && bestAsk > polyLimitPrice, `refusing to place buy at ${polyLimitPrice}: best ask is ${bestAskRaw}`);
+  }
+
+  const polyClientOrderId = newClientOrderId();
   let placedOrderId: string | undefined;
   try {
-    // Exercise startAction / getAction / answerAction / resumeAction via a login action first
+    // Exercise startAction / getAction / answerAction / resumeAction via login actions
     await record(
       "wallet.startAction + getAction + answerAction + resumeAction",
       {
@@ -1009,29 +1022,34 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
         const started = await writeSdk.wallet.startAction(signer.address, { type: "login" });
         const fetched = await writeSdk.wallet.getAction(started.id);
         assert.equal(fetched.id, started.id);
-        if (fetched.status === "needs_signature" && fetched.request) {
-          const sig = String(await signer.provider.request(fetched.request));
-          const answered = await writeSdk.wallet.answerAction(fetched.id, { signature: sig });
-          if (answered.status !== "done") {
-            await writeSdk.wallet.resumeAction(answered);
-          }
+        assert.equal(fetched.status, "needs_signature", "login action should start in needs_signature");
+        assert.ok(fetched.request, "login action should provide a signing request");
+        const sig = String(await signer.provider.request(fetched.request));
+        const answered = await writeSdk.wallet.answerAction(fetched.id, { signature: sig });
+        if (answered.status !== "done") {
+          await writeSdk.wallet.resumeAction(answered);
         } else {
-          await writeSdk.wallet.resumeAction(fetched);
+          // Ensure resumeAction is always actually invoked, not credited without running.
+          const second = await writeSdk.wallet.startAction(signer.address, { type: "login" });
+          await writeSdk.wallet.resumeAction(second);
         }
       },
     );
 
     const placed = await record(
-      "wallet.order (resting GTC BUY @ 0.01 x 5)",
+      "wallet.order (post-only GTD BUY @ 0.01 x 5)",
       { sdkMethods: ["wallet.order"] },
       () =>
         writeSdk.wallet.order(signer.address, {
           market: sampledPolyConditionId,
           outcome: sampledPolyOutcome,
           side: "buy",
-          price: "0.01",
+          price: String(polyLimitPrice),
           size: "5",
-          timeInForce: "GTC",
+          timeInForce: "GTD",
+          postOnly: true,
+          expiresAt: Math.floor(Date.now() / 1000) + 300,
+          clientOrderId: polyClientOrderId,
         }),
     );
     placedOrderId = placed.orderId;
@@ -1060,12 +1078,19 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
     assert.ok(!afterCancel.some((o) => o.orderId === placedOrderId), "cancelled order should no longer be open");
     placedOrderId = undefined;
   } finally {
-    if (placedOrderId) {
-      try {
-        await writeSdk.wallet.cancel(signer.address, [placedOrderId]);
-      } catch {
-        // Best-effort cleanup in teardown
-      }
+    // Always reconcile by placedOrderId and clientOrderId, cancel anything found, and fail loudly if any remain.
+    const open = await writeSdk.wallet.orders(signer.address, { open: true });
+    const stray = open.filter((o) => o.orderId === placedOrderId || o.clientOrderId === polyClientOrderId);
+    if (stray.length > 0) {
+      const ids = stray.map((o) => o.orderId);
+      await writeSdk.wallet.cancel(signer.address, ids);
+      const remaining = (await writeSdk.wallet.orders(signer.address, { open: true }))
+        .filter((o) => ids.includes(o.orderId) || o.clientOrderId === polyClientOrderId);
+      assert.equal(
+        remaining.length,
+        0,
+        `Polymarket cleanup failed; orders still open: ${remaining.map((o) => o.orderId).join(", ")}`,
+      );
     }
   }
 
@@ -1113,7 +1138,6 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
   }
 
   const cid = newClientOrderId();
-  let placedPerp = false;
   try {
     await record(
       "POST /perps/orders (kalshi_margin post-only)",
@@ -1131,20 +1155,27 @@ test(`[${environment}] Safe live write journey (opt-in via KAIROS_LIVE_WRITES=1 
           client_order_id: cid,
         }),
     );
-    placedPerp = true;
     await record(
       "DELETE /perps/orders/{client_order_id} (kalshi_margin)",
       { sdkMethods: ["perps.cancelOrder"], specOps: ["execution:DELETE /perps/orders/{client_order_id}"] },
       () => writeSdk.perps.cancelOrder("kalshi_margin", cid),
     );
-    placedPerp = false;
   } finally {
-    if (placedPerp) {
-      try {
-        await writeSdk.perps.cancelOrder("kalshi_margin", cid);
-      } catch {
-        // Best-effort cleanup in teardown
-      }
+    // Always reconcile by client_order_id, cancel if still open, and fail loudly if cleanup cannot be confirmed.
+    const terminal = new Set(["cancelled", "canceled", "expired", "rejected", "filled"]);
+    let existing: { status?: string | null } | null = null;
+    try {
+      existing = await writeSdk.perps.order("kalshi_margin", cid);
+    } catch (err) {
+      if (!(err instanceof KairosError && err.status === 404)) throw err;
+    }
+    if (existing && !terminal.has(String(existing.status ?? "").toLowerCase())) {
+      await writeSdk.perps.cancelOrder("kalshi_margin", cid);
+      const after = await writeSdk.perps.order("kalshi_margin", cid);
+      assert.ok(
+        terminal.has(String(after?.status ?? "").toLowerCase()),
+        `kalshi_margin cleanup failed; order ${cid} still in status ${after?.status}`,
+      );
     }
   }
 });
