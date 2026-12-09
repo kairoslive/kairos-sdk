@@ -142,10 +142,22 @@ function markTags(tags: TrackTags | undefined, skipReason?: string): void {
   }
 }
 
+// Anonymous production limits are tight; back off on rate_limited instead of failing the rest of the section.
+async function withRateLimitRetry<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn();
+    } catch (err) {
+      if (attempt >= 6 || !(err instanceof KairosError) || err.status !== 429 || err.code !== "rate_limited") throw err;
+      await new Promise((r) => setTimeout(r, Math.min(2_000 * 2 ** attempt, 20_000)));
+    }
+  }
+}
+
 async function record<T>(endpoint: string, tags: TrackTags, fn: () => Promise<T>): Promise<T> {
   const t0 = Date.now();
   try {
-    const value = await fn();
+    const value = await withRateLimitRetry(fn);
     results.push({ endpoint, status: "PASS", latencyMs: Date.now() - t0, detail: "" });
     markTags(tags);
     return value;
