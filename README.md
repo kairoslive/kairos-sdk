@@ -266,12 +266,13 @@ const { sendTransaction } = useSendTransaction();
 const kairos = createKairos({
   wallet: {
     baseUrl, partnerId, provider,
-    sponsorTransaction: (tx) => sendTransaction(tx, { sponsor: true }).then((r) => r.hash),
+    // Privy reads a string `value` as text, so pass it as a bigint.
+    sponsorTransaction: ({ value, ...tx }) => sendTransaction({ ...tx, value: BigInt(value) }, { sponsor: true }).then((r) => r.hash),
   },
 });
 ```
 
-Each call arrives as `{ chainId, from, to, data, value }`, and the sponsor sets gas, fees and nonce. The sponsor must pay gas in BNB or POL (not in the wallet's USDT), resolve to the mined transaction hash (not a user-operation hash), and never send a call after its step expires. Privy's sponsorship upgrades the wallet with EIP-7702, and USDC then refuses the wallet's permit signatures. Fund sponsored wallets from USDT on BNB Chain, pUSD or Hyperliquid spot USDC instead.
+Each call arrives as `{ chainId, from, to, data, value }` (`value` is wei as a hex string), and the sponsor sets gas, fees and nonce. Calls go one at a time. In an approvals batch, when the sponsor refuses a call for arriving too fast (HTTP `429`, or Privy's `too_many_requests`), the SDK waits and asks for the same call again, so a 12-approval Predict.fun setup gets through a provider's rate limit. A single transaction, such as a funding deposit, is never sent twice: its error is yours to handle. The sponsor must pay gas in BNB or POL (not in the wallet's USDT), resolve to the mined transaction hash (not a user-operation hash), and never send a call after its step expires. Privy's sponsorship upgrades the wallet with EIP-7702, and USDC then refuses the wallet's permit signatures. Fund sponsored wallets from USDT on BNB Chain, pUSD or Hyperliquid spot USDC instead.
 
 `orders` and `positions` are private. The first read runs a `login` action: the wallet signs one Sign-In with Ethereum message (`personal_sign`), and the signed message becomes a read-only token sent as `Authorization: SIWE <token>`. Kairos checks it by signature alone and stores nothing, so a token cannot be revoked early; it just expires. The wallet must be set up first. The token lasts 24 hours; the SDK signs in again when it expires. To skip the prompt in a new session, keep the token from `onLogin` and pass it back with `useCredentials(wallet, token)`. It can only read, never trade.
 

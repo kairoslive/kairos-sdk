@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { WalletClient, type SponsoredTransaction } from "../src/index.ts";
-import { sponsoredCalls } from "../src/common.ts";
+import { sendSponsored, sponsoredCalls } from "../src/common.ts";
 import { CHECKSUMMED, fakeFetch, fakeWallet, loginRoutes, type Call } from "./helpers.ts";
 
 const WALLET = "0x00000000000000000000000000000000000000aa";
@@ -147,4 +147,62 @@ test("sponsoredCalls: refuses requests it cannot describe", () => {
   assert.deepEqual(sponsoredCalls({ method: "eth_sendTransaction", params: [{ from: WALLET, to: "0x1", value: "10", chainId: "0x89" }] }, "0x38"), [
     { chainId: 137, from: WALLET, to: "0x1", data: "0x", value: "0xa" },
   ]);
+});
+
+const twoCalls = { method: "wallet_sendCalls", params: [{ from: WALLET, chainId: "0x38", calls: [{ to: "0x1", data: "0xaa" }, { to: "0x2", data: "0xbb" }] }] };
+
+test("sendSponsored: a throttled call is asked again and the rest follow, each sent once", async () => {
+  const asked: string[] = [];
+  let refusals = 2;
+  const sponsor = async (tx: SponsoredTransaction) => {
+    asked.push(tx.to);
+    if (tx.to === "0x2" && refusals-- > 0) throw Object.assign(new Error("Too many requests. Please wait to try again."), { status: 429, code: "too_many_requests" });
+    return HASH(asked.length);
+  };
+  const hashes = await sendSponsored(sponsor, twoCalls, null, undefined, [1, 1, 1]);
+  assert.deepEqual(asked, ["0x1", "0x2", "0x2", "0x2"]);
+  assert.deepEqual(hashes, [HASH(1), HASH(4)]);
+});
+
+test("sendSponsored: a sponsor that stays throttled fails with its own error once the waits run out", async () => {
+  let asked = 0;
+  const sponsor = async () => {
+    asked++;
+    throw Object.assign(new Error("rate limited"), { status: 429 });
+  };
+  await assert.rejects(sendSponsored(sponsor, twoCalls, null, undefined, [1, 1]), /rate limited/);
+  assert.equal(asked, 3);
+});
+
+test("sendSponsored: any other failure is never repeated, since the call may have been sent", async () => {
+  let asked = 0;
+  const sponsor = async () => {
+    asked++;
+    throw new Error("execution reverted");
+  };
+  await assert.rejects(sendSponsored(sponsor, twoCalls, null, undefined, [1, 1]), /execution reverted/);
+  assert.equal(asked, 1);
+});
+
+test("sendSponsored: an abort during the wait stops before the call is asked again", async () => {
+  const stop = new AbortController();
+  let asked = 0;
+  const sponsor = async () => {
+    asked++;
+    setTimeout(() => stop.abort(new Error("step expired")), 5);
+    throw Object.assign(new Error("too many requests"), { status: 429 });
+  };
+  await assert.rejects(sendSponsored(sponsor, twoCalls, null, stop.signal, [10_000]), /step expired/);
+  assert.equal(asked, 1);
+});
+
+test("sendSponsored: a throttled single transaction is never repeated, since it can move funds", async () => {
+  let asked = 0;
+  const sponsor = async () => {
+    asked++;
+    throw Object.assign(new Error("Too many requests"), { status: 429 });
+  };
+  const deposit = { method: "eth_sendTransaction", params: [{ from: WALLET, to: "0x1", data: "0xaa", value: "0x0", chainId: "0x38" }] };
+  await assert.rejects(sendSponsored(sponsor, deposit, null, undefined, [1, 1]), /Too many requests/);
+  assert.equal(asked, 1);
 });

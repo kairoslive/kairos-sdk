@@ -479,7 +479,8 @@ export interface WalletClientOptions {
   provider: Eip1193Provider;
   /**
    * Pay the wallet's gas: send each transaction through your wallet provider's sponsorship (Privy:
-   * `sendTransaction(tx, { sponsor: true })`) or your own relayer, and resolve to its on-chain hash.
+   * `sendTransaction({ ...tx, value: BigInt(tx.value) }, { sponsor: true })`) or your own relayer, and resolve to its
+   * on-chain hash. An approval the sponsor throttles is asked again after a wait.
    * Kairos then never asks the wallet to hold gas. Omit it and the wallet sends and pays for its own transactions.
    */
   sponsorTransaction?: SponsorTransaction;

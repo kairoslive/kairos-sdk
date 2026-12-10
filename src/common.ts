@@ -348,12 +348,41 @@ export function sponsoredCalls(request: Eip1193Request, chainId?: string | numbe
   });
 }
 
-/** Send every call through the sponsor, in order, and return their transaction hashes. */
-export async function sendSponsored(sponsor: SponsorTransaction, request: Eip1193Request, chainId?: string | number | null, signal?: AbortSignal): Promise<string[]> {
+/** A sponsor refusing a call for arriving too fast (Privy: `429 too_many_requests`). It sent nothing. */
+function isThrottled(e: unknown): boolean {
+  const { status, code, message } = (e ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
+  return status === 429 || code === "too_many_requests" || (typeof message === "string" && /too many requests|rate.?limit/i.test(message));
+}
+
+/** How long to wait before asking a throttled sponsor for the same call again; after the last, its error is thrown. */
+const THROTTLE_WAITS_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000];
+
+/**
+ * Send every call through the sponsor, in order, and return their transaction hashes. In an approvals batch
+ * (`wallet_sendCalls`) a throttled call is asked again; a single transaction can move funds, so it never is.
+ */
+export async function sendSponsored(
+  sponsor: SponsorTransaction,
+  request: Eip1193Request,
+  chainId?: string | number | null,
+  signal?: AbortSignal,
+  waits: readonly number[] = THROTTLE_WAITS_MS,
+): Promise<string[]> {
   const hashes: string[] = [];
+  const repeatable = request.method === "wallet_sendCalls";
   for (const tx of sponsoredCalls(request, chainId)) {
-    signal?.throwIfAborted();
-    const hash = await sponsor(tx);
+    let hash: string;
+    for (let attempt = 0; ; attempt++) {
+      signal?.throwIfAborted();
+      try {
+        hash = await sponsor(tx);
+        break;
+      } catch (e) {
+        // Only a throttled approval is repeated: any other failure may have sent the call.
+        if (!repeatable || !isThrottled(e) || attempt >= waits.length) throw e;
+        await sleep(waits[attempt]!, signal);
+      }
+    }
     if (typeof hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new Error("sponsorTransaction must resolve to the transaction hash");
     hashes.push(hash);
   }

@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- Sponsored gas with Privy: the README example passed `value` as a hex string, which Privy's `sendTransaction` reads as text (`"0x0"` became `0x307830` wei), so every sponsored call reverted. The example now passes a bigint. In an approvals batch, a call the sponsor refuses for arriving too fast (HTTP `429`, `too_many_requests`) is asked again after a wait instead of failing the step, so Predict.fun's 12 approvals get through Privy's rate limit. A single transaction is never repeated.
 - Embedded wallets such as Privy's: a wallet that refuses to switch to a chain its app has not configured (EIP-1193 `4901`) still answers signature-only steps, since each signature names its own chain. The SDK then switches the wallet back to the chain it was on. Transactions still need the switch, and a user who declines the switch is never asked to sign.
 - `wallet_sendCalls` falls back to `fallbackRequests` on any error except the user declining (`4001`, WalletConnect's `5000`, EIP-5792's `5750`, or a "user rejected" message). Privy's embedded wallet passes the method to the chain's RPC node, so the error code depends on the node. An abort stops the fallback before its next transaction. A failed `eth_sendTransaction` request still falls back only when the wallet lacks the method.
 
