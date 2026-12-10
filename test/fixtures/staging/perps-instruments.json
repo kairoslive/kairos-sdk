@@ -1,0 +1,58 @@
+[
+  {
+    "instrument_id": "hl-mainnet-btc-usdt",
+    "venue": "hyperliquid",
+    "integration_id": "hyperliquid-perps",
+    "environment": "mainnet",
+    "venue_instrument_id": "BTC",
+    "display_symbol": "BTC-USDT",
+    "base_asset_id": "BTC",
+    "quote_asset_id": "USDT",
+    "collateral_asset_id": "USDC",
+    "settlement_asset_id": "USDC",
+    "native_quantity_unit": "base_asset",
+    "contract_multiplier": null,
+    "status": "active",
+    "isolated_only": false,
+    "max_leverage": "40",
+    "price_increment": null,
+    "size_increment": "0.00001",
+    "metadata": {
+      "kind": "hyperliquid",
+      "listing_namespace": "validator_main_dex",
+      "dex": null,
+      "margin_table_id": 56,
+      "venue_margin_mode": null
+    },
+    "execution_venue": "hyperliquid_perps",
+    "execution_instrument_id": "BTC"
+  },
+  {
+    "instrument_id": "hl-mainnet-eth-usdt",
+    "venue": "hyperliquid",
+    "integration_id": "hyperliquid-perps",
+    "environment": "mainnet",
+    "venue_instrument_id": "ETH",
+    "display_symbol": "ETH-USDT",
+    "base_asset_id": "ETH",
+    "quote_asset_id": "USDT",
+    "collateral_asset_id": "USDC",
+    "settlement_asset_id": "USDC",
+    "native_quantity_unit": "base_asset",
+    "contract_multiplier": null,
+    "status": "active",
+    "isolated_only": false,
+    "max_leverage": "25",
+    "price_increment": null,
+    "size_increment": "0.0001",
+    "metadata": {
+      "kind": "hyperliquid",
+      "listing_namespace": "validator_main_dex",
+      "dex": null,
+      "margin_table_id": 55,
+      "venue_margin_mode": null
+    },
+    "execution_venue": "hyperliquid_perps",
+    "execution_instrument_id": "ETH"
+  }
+]

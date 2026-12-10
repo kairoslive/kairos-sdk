@@ -1,0 +1,51 @@
+[
+  {
+    "venue": "hyperliquid",
+    "environment": "mainnet",
+    "market_data_service": "market_data_api",
+    "instruments": true,
+    "book": true,
+    "trades": true,
+    "candles": true,
+    "funding": true,
+    "market_state": true,
+    "notes": [
+      "Standard-perp sizes are base-asset quantities.",
+      "Market Data API serves the live book at GET /v1/perpetuals/{venue}/{instrument}/snapshot.",
+      "Trades, candles, funding, market state and liquidations are Kairos-stored history at GET /v1/perpetuals/{venue}/{instrument}/{trades|candles|funding|state|liquidations}."
+    ]
+  },
+  {
+    "venue": "polymarket_perps",
+    "environment": "mainnet",
+    "market_data_service": "market_data_api",
+    "instruments": true,
+    "book": true,
+    "trades": true,
+    "candles": true,
+    "funding": true,
+    "market_state": true,
+    "notes": [
+      "Quantities are contracts; one contract is one unit of the base asset (venue kline volume equals summed trade quantity).",
+      "Market Data API serves the live book at GET /v1/perpetuals/{venue}/{instrument}/snapshot.",
+      "Trades, candles, funding, market state and liquidations are Kairos-stored history at GET /v1/perpetuals/{venue}/{instrument}/{trades|candles|funding|state|liquidations}."
+    ]
+  },
+  {
+    "venue": "kalshi_margin",
+    "environment": "production",
+    "market_data_service": "market_data_api",
+    "instruments": true,
+    "book": true,
+    "trades": true,
+    "candles": true,
+    "funding": true,
+    "market_state": true,
+    "notes": [
+      "The real-time Margin WebSocket requires authentication.",
+      "Native quantities are contracts; contract_size is retained.",
+      "Market Data API serves the live book at GET /v1/perpetuals/{venue}/{instrument}/snapshot.",
+      "Trades, candles, funding, market state and liquidations are Kairos-stored history at GET /v1/perpetuals/{venue}/{instrument}/{trades|candles|funding|state|liquidations}."
+    ]
+  }
+]

@@ -176,7 +176,7 @@ export type components = {
             finalitySource?: string;
             high?: components["schemas"]["PerpetualV2ExactDecimal"];
             instrument: components["schemas"]["PerpetualV2InstrumentRef"];
-            intervalLabel: "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+            intervalLabel: "1s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
             intervalNs?: components["schemas"]["PerpetualV2Uint64"];
             intervalStartNs: components["schemas"]["PerpetualV2Uint64"];
             low?: components["schemas"]["PerpetualV2ExactDecimal"];
@@ -253,6 +253,7 @@ export type components = {
             liquidationId: string;
             liquidationLegId?: string;
             liquidationMethod?: "LIQUIDATION_METHOD_MARKET" | "LIQUIDATION_METHOD_BACKSTOP" | "LIQUIDATION_METHOD_ADL" | "LIQUIDATION_METHOD_OTHER";
+            markPrice?: components["schemas"]["PerpetualV2ExactDecimal"];
             notional?: components["schemas"]["PerpetualV2ExactDecimal"];
             price?: components["schemas"]["PerpetualV2ExactDecimal"];
             quantity?: components["schemas"]["PerpetualV2ExactDecimal"];
@@ -363,7 +364,7 @@ export interface operations {
             query?: {
                 cursor?: components["parameters"]["PerpetualHistoryCursor"];
                 from?: components["parameters"]["PerpetualHistoryFrom"];
-                interval?: "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+                interval?: "1s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
                 kind?: "trade" | "mark";
                 limit?: components["parameters"]["PerpetualHistoryLimit"];
                 to?: components["parameters"]["PerpetualHistoryTo"];

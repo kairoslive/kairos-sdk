@@ -1,0 +1,66 @@
+{
+  "provider": "polymarket",
+  "contract_id": "0x6176cc868c8893cf431ae1e8103d4d4c1fcfcf239c3b3415b672151337125884",
+  "requested_id": "1007579",
+  "seq": 3987,
+  "epoch": 472691270183,
+  "timestamp_us": 1796782490363872,
+  "current_age_ms": 3466,
+  "venue_timestamp_us": 1796782490323000,
+  "timestamp_source": "venue",
+  "venue_lag_ms": 40,
+  "price_scale": 10000,
+  "size_scale": 100,
+  "outcomes": [
+    {
+      "outcome_index": 0,
+      "token_id": "53233529358602879115478722993262404502732073224174276202211965211706009589067",
+      "outcome": "Yes",
+      "bids": [
+        {
+          "price": "0.01",
+          "size": "6806.36"
+        },
+        {
+          "price": "0.009",
+          "size": "5.03"
+        }
+      ],
+      "asks": [
+        {
+          "price": "0.025",
+          "size": "107.83"
+        },
+        {
+          "price": "0.026",
+          "size": "200"
+        }
+      ]
+    },
+    {
+      "outcome_index": 1,
+      "token_id": "76350537296247188972152277947349396667408693228883257954471424426267688952517",
+      "outcome": "No",
+      "bids": [
+        {
+          "price": "0.975",
+          "size": "107.83"
+        },
+        {
+          "price": "0.974",
+          "size": "200"
+        }
+      ],
+      "asks": [
+        {
+          "price": "0.99",
+          "size": "6806.36"
+        },
+        {
+          "price": "0.991",
+          "size": "5.03"
+        }
+      ]
+    }
+  ]
+}

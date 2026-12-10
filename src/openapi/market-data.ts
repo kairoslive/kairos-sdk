@@ -64,6 +64,86 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/catalog/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCatalogChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/catalog/snapshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCatalogSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/catalog/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["streamCatalogChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/events/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEvent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/market-identifiers/resolve": {
         parameters: {
             query?: never;
@@ -104,6 +184,22 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getMarket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/markets/{provider}/{market_id}/orderbook": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMarketOrderbook"];
         put?: never;
         post?: never;
         delete?: never;
@@ -208,6 +304,86 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v1/matched-markets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["lookupMatchedMarkets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/matched-markets/{market_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMatchedMarket"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/perpetuals/{venue}/{instrument}/candles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpetualCandles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/perpetuals/{venue}/{instrument}/funding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpetualFunding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/perpetuals/{venue}/{instrument}/liquidations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpetualLiquidations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/perpetuals/{venue}/{instrument}/snapshot": {
         parameters: {
             query?: never;
@@ -216,6 +392,38 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getPerpetualSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/perpetuals/{venue}/{instrument}/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpetualMarketState"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/perpetuals/{venue}/{instrument}/trades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpetualTrades"];
         put?: never;
         post?: never;
         delete?: never;
@@ -313,6 +521,7 @@ export type components = {
             end: string;
             outcome: number | string;
             provider: "kalshi" | "polymarket" | "predictfun" | "hyperliquid" | "dome" | "kalshi_offchain";
+            series: "trades" | "mid";
             start: string;
             timeframe_seconds: number | string;
         };
@@ -341,13 +550,56 @@ export type components = {
             open: number;
             timeframe_seconds: 1 | 60 | 300 | 900 | 3600 | 14400 | 86400;
             token_id?: string;
-            volume: number;
+            volume: number | null;
+        };
+        CatalogChange: components["schemas"]["CatalogRecord"] & {
+            event_id: string;
+            op: "upsert" | "delete";
+        };
+        CatalogChanges: {
+            changes: components["schemas"]["CatalogChange"][];
+            cursor: string;
+            has_more: boolean;
+            provider: "kalshi" | "polymarket";
+        };
+        CatalogRecord: {
+            data: {
+                [key: string]: unknown;
+            } | null;
+            id: string;
+            kind: "event" | "market" | "resolution";
+            version: string;
         };
         ErrorResponse: {
             error: {
                 code: string;
                 message: string;
             };
+        };
+        Event: {
+            category: string | null;
+            first_close_time: string | null;
+            id: string;
+            image: string | null;
+            last_close_time: string | null;
+            market_count: number;
+            markets?: components["schemas"]["MatchedMarket"][];
+            start_time: string | null;
+            status: components["schemas"]["MatchedMarketStatus"];
+            title: string;
+            venue_events: {
+                event_id: string;
+                exchange_id: string;
+            }[];
+            venues: string[];
+        };
+        EventListResponse: {
+            as_of: string;
+            count: number;
+            events: components["schemas"]["Event"][];
+            has_more: boolean;
+            next_cursor: string | null;
+            total: number;
         };
         Mark: {
             contract_id: string;
@@ -427,23 +679,89 @@ export type components = {
         MarksResponse: {
             marks: components["schemas"]["Mark"][];
         };
+        MatchedMarket: {
+            books: {
+                no: string;
+                yes: string;
+            } | null;
+            category: string | null;
+            close_time: string | null;
+            event_id: string;
+            executable_venues: string[];
+            id: string;
+            image: string | null;
+            listed_at: string;
+            outcomes: {
+                no: string;
+                yes: string;
+            };
+            route: {
+                market: string;
+                market_id: string;
+                provider: string;
+            };
+            start_time: string | null;
+            status: components["schemas"]["MatchedMarketStatus"];
+            title: string;
+            venues: components["schemas"]["MatchedMarketVenue"][];
+        };
+        MatchedMarketLookupEntry: components["schemas"]["MatchedMarketWithEvent"] & {
+            ref_side: "yes" | "no";
+        };
+        MatchedMarketStatus: "upcoming" | "live" | "open" | "resolving" | "ended" | "closed" | "resolved";
+        MatchedMarketVenue: {
+            exchange_id: string;
+            executable: boolean;
+            market_id: string;
+            market_id_no?: string;
+            open?: boolean;
+            outcome_no_label: string;
+            outcome_yes_label: string;
+            tick_size: number | null;
+            title?: string;
+            token_id_no?: string;
+            token_id_yes?: string;
+        };
+        MatchedMarketWithEvent: {
+            event: {
+                category: string | null;
+                id: string;
+                title: string;
+            };
+            market: components["schemas"]["MatchedMarket"];
+        };
+        OrderbookLevel: {
+            price: string;
+            size: string;
+        };
+        OrderbookOutcome: {
+            asks: components["schemas"]["OrderbookLevel"][];
+            bids: components["schemas"]["OrderbookLevel"][];
+            outcome: string;
+            outcome_index: number;
+            token_id: string;
+        };
+        OrderbookResponse: {
+            contract_id: string;
+            current_age_ms: number;
+            epoch: number;
+            outcomes: components["schemas"]["OrderbookOutcome"][];
+            price_scale: number;
+            provider: string;
+            requested_id: string;
+            seq: number;
+            size_scale: number;
+            timestamp_source: "venue" | "publisher" | "unspecified";
+            timestamp_us: number;
+            venue_lag_ms: number | null;
+            venue_timestamp_us: number;
+        };
         PerpetualBookLevel: {
             order_count: number | null;
             price: components["schemas"]["PerpetualPositiveDecimalString"];
             quantity: components["schemas"]["PerpetualPositiveDecimalString"];
         };
         PerpetualExactDecimalString: string;
-        PerpetualFundingRate: {
-            calculated_time_ns: number | null;
-            effective_time_ns: number;
-            funding_price: components["schemas"]["PerpetualPositiveDecimalString"] | null;
-            funding_price_type: string | null;
-            payment_interval_seconds: number | null;
-            phase: "estimate" | "final";
-            rate: components["schemas"]["PerpetualExactDecimalString"];
-            rate_period_seconds: number | null;
-            sign_convention: "positive_longs_pay";
-        };
         PerpetualInstrumentContext: {
             base_asset_id: string;
             collateral_asset_id: string;
@@ -456,6 +774,7 @@ export type components = {
         };
         PerpetualMarketState: {
             event_time_ns: number;
+            funding_rate: components["schemas"]["PerpetualExactDecimalString"] | null;
             measures: components["schemas"]["PerpetualMeasureObservation"][];
             next_funding_time_ns: number | null;
             prices: components["schemas"]["PerpetualPriceObservation"][];
@@ -487,42 +806,130 @@ export type components = {
             price_type: string;
             value: components["schemas"]["PerpetualPositiveDecimalString"];
         };
-        PerpetualPublicTrade: {
-            event_time_ns: number;
-            price: components["schemas"]["PerpetualPositiveDecimalString"];
-            quantity: components["schemas"]["PerpetualPositiveDecimalString"];
-            quantity_unit: "base_asset" | "contracts";
-            side: "buy" | "sell";
-            trade_id: string;
-        };
         PerpetualSnapshot: {
             book: components["schemas"]["PerpetualOrderBookSnapshot"];
-            candles: components["schemas"]["PerpetualTradeCandle"][];
             canonical_instrument_id: string;
             environment: string;
             fetched_at_ns: number;
-            funding: components["schemas"]["PerpetualFundingRate"][];
             instrument_context: components["schemas"]["PerpetualInstrumentContext"];
             integration_id: string;
             market_state: components["schemas"]["PerpetualMarketState"];
             source: "venue_public_api";
-            trades: components["schemas"]["PerpetualPublicTrade"][];
             venue: "hyperliquid" | "polymarket_perps" | "kalshi_margin";
             venue_instrument_id: string;
         };
-        PerpetualTradeCandle: {
-            close: components["schemas"]["PerpetualPositiveDecimalString"];
-            finality: "open" | "closed_unconfirmed";
-            high: components["schemas"]["PerpetualPositiveDecimalString"];
-            interval: string;
-            interval_end_ns: number;
-            interval_start_ns: number;
-            low: components["schemas"]["PerpetualPositiveDecimalString"];
-            native_volume: components["schemas"]["PerpetualNonNegativeDecimalString"];
-            native_volume_unit: "base_asset" | "contracts";
-            open: components["schemas"]["PerpetualPositiveDecimalString"];
-            trade_count: number | null;
+        PerpetualV2Candle: {
+            baseVolume?: components["schemas"]["PerpetualV2ExactDecimal"];
+            candleSource?: string;
+            close?: components["schemas"]["PerpetualV2ExactDecimal"];
+            finality?: "CANDLE_FINALITY_OPEN" | "CANDLE_FINALITY_FINAL" | "CANDLE_FINALITY_CORRECTED";
+            finalitySource?: string;
+            high?: components["schemas"]["PerpetualV2ExactDecimal"];
+            instrument: components["schemas"]["PerpetualV2InstrumentRef"];
+            intervalLabel: "1s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+            intervalNs?: components["schemas"]["PerpetualV2Uint64"];
+            intervalStartNs: components["schemas"]["PerpetualV2Uint64"];
+            low?: components["schemas"]["PerpetualV2ExactDecimal"];
+            methodology?: string;
+            nativeVolume?: components["schemas"]["PerpetualV2ExactDecimal"];
+            nativeVolumeUnit?: "QUANTITY_UNIT_BASE_ASSET" | "QUANTITY_UNIT_QUOTE_ASSET" | "QUANTITY_UNIT_CONTRACTS";
+            open?: components["schemas"]["PerpetualV2ExactDecimal"];
+            previousClose?: components["schemas"]["PerpetualV2ExactDecimal"];
+            priceType?: "QUOTE_PRICE_TYPE_MARK";
+            quoteVolume?: components["schemas"]["PerpetualV2ExactDecimal"];
+            receivedTimeNs?: components["schemas"]["PerpetualV2Uint64"];
+            revisionDomain?: string;
+            revisionEpoch?: components["schemas"]["PerpetualV2Uint64"];
+            sampleCount?: components["schemas"]["PerpetualV2Uint64"];
+            samplingMethod?: string;
+            source?: components["schemas"]["PerpetualV2SourceContext"];
+            sourceRevision?: components["schemas"]["PerpetualV2Uint64"];
+            tradeCount?: components["schemas"]["PerpetualV2Uint64"];
         };
+        PerpetualV2ExactDecimal: {
+            coefficient: string;
+            scale?: number;
+        };
+        PerpetualV2FundingRateUpdate: {
+            effectiveTimeNs: components["schemas"]["PerpetualV2Uint64"];
+            eventTimeNs: components["schemas"]["PerpetualV2Uint64"];
+            fundingPrice?: components["schemas"]["PerpetualV2ExactDecimal"];
+            instrument: components["schemas"]["PerpetualV2InstrumentRef"];
+            paymentIntervalSeconds?: components["schemas"]["PerpetualV2Uint64"];
+            phase: "FUNDING_PHASE_FINAL" | "FUNDING_PHASE_APPLIED" | "FUNDING_PHASE_CORRECTED";
+            rate: components["schemas"]["PerpetualV2ExactDecimal"];
+            receivedTimeNs?: components["schemas"]["PerpetualV2Uint64"];
+            signConvention?: "FUNDING_SIGN_CONVENTION_POSITIVE_LONGS_PAY" | "FUNDING_SIGN_CONVENTION_POSITIVE_LONGS_RECEIVE";
+            source?: components["schemas"]["PerpetualV2SourceContext"];
+        };
+        PerpetualV2InstrumentRef: {
+            baseAssetId?: string;
+            collateralAssetId?: string;
+            displaySymbol?: string;
+            environment?: string;
+            instrumentId?: string;
+            instrumentType?: "INSTRUMENT_TYPE_PERPETUAL";
+            integrationId?: string;
+            nativeQuantityUnit?: "QUANTITY_UNIT_BASE_ASSET" | "QUANTITY_UNIT_QUOTE_ASSET" | "QUANTITY_UNIT_CONTRACTS";
+            provider?: "PROVIDER_HYPERLIQUID_PERPS" | "PROVIDER_POLYMARKET_PERPS" | "PROVIDER_KALSHI_MARGIN";
+            quoteAssetId?: string;
+            settlementAssetId?: string;
+            venueInstrumentId?: string;
+        };
+        PerpetualV2MarketStateUpdate: {
+            eventTimeNs: components["schemas"]["PerpetualV2Uint64"];
+            fundingRate?: components["schemas"]["PerpetualV2ExactDecimal"];
+            instrument: components["schemas"]["PerpetualV2InstrumentRef"];
+            measures?: {
+                measureType?: "MARKET_MEASURE_TYPE_OPEN_INTEREST" | "MARKET_MEASURE_TYPE_OPEN_INTEREST_NOTIONAL";
+                unit?: string;
+                value?: components["schemas"]["PerpetualV2ExactDecimal"];
+            }[];
+            nextFundingTimeNs?: components["schemas"]["PerpetualV2Uint64"];
+            prices?: {
+                price?: components["schemas"]["PerpetualV2ExactDecimal"];
+                priceType?: "QUOTE_PRICE_TYPE_MARK" | "QUOTE_PRICE_TYPE_ORACLE" | "QUOTE_PRICE_TYPE_MID" | "QUOTE_PRICE_TYPE_INDEX" | "QUOTE_PRICE_TYPE_LAST" | "QUOTE_PRICE_TYPE_LIQUIDATION_MARK";
+            }[];
+            source?: components["schemas"]["PerpetualV2SourceContext"];
+            stateSource: string;
+            status?: "MARKET_STATUS_ACTIVE" | "MARKET_STATUS_HALTED" | "MARKET_STATUS_REDUCE_ONLY" | "MARKET_STATUS_CLOSED";
+        };
+        PerpetualV2PublicLiquidation: {
+            eventTimeNs: components["schemas"]["PerpetualV2Uint64"];
+            instrument: components["schemas"]["PerpetualV2InstrumentRef"];
+            legIndex?: number;
+            liquidatedAccount?: string;
+            liquidatedPositionSide?: "POSITION_SIDE_LONG" | "POSITION_SIDE_SHORT";
+            liquidationId: string;
+            liquidationLegId?: string;
+            liquidationMethod?: "LIQUIDATION_METHOD_MARKET" | "LIQUIDATION_METHOD_BACKSTOP" | "LIQUIDATION_METHOD_ADL" | "LIQUIDATION_METHOD_OTHER";
+            markPrice?: components["schemas"]["PerpetualV2ExactDecimal"];
+            notional?: components["schemas"]["PerpetualV2ExactDecimal"];
+            price?: components["schemas"]["PerpetualV2ExactDecimal"];
+            quantity?: components["schemas"]["PerpetualV2ExactDecimal"];
+            quantityUnit?: "QUANTITY_UNIT_BASE_ASSET" | "QUANTITY_UNIT_QUOTE_ASSET" | "QUANTITY_UNIT_CONTRACTS";
+            receivedTimeNs?: components["schemas"]["PerpetualV2Uint64"];
+            source?: components["schemas"]["PerpetualV2SourceContext"];
+        };
+        PerpetualV2PublicTrade: {
+            aggressorSide?: "AGGRESSOR_SIDE_BUY" | "AGGRESSOR_SIDE_SELL";
+            baseQuantity?: components["schemas"]["PerpetualV2ExactDecimal"];
+            eventTimeNs: components["schemas"]["PerpetualV2Uint64"];
+            instrument: components["schemas"]["PerpetualV2InstrumentRef"];
+            liquidationIndicator?: "LIQUIDATION_INDICATOR_NOT_LIQUIDATION" | "LIQUIDATION_INDICATOR_LIQUIDATION" | "LIQUIDATION_INDICATOR_UNKNOWN";
+            price: components["schemas"]["PerpetualV2ExactDecimal"];
+            quantity: components["schemas"]["PerpetualV2ExactDecimal"];
+            quantityUnit?: "QUANTITY_UNIT_BASE_ASSET" | "QUANTITY_UNIT_QUOTE_ASSET" | "QUANTITY_UNIT_CONTRACTS";
+            quoteNotional?: components["schemas"]["PerpetualV2ExactDecimal"];
+            receivedTimeNs?: components["schemas"]["PerpetualV2Uint64"];
+            source?: components["schemas"]["PerpetualV2SourceContext"];
+            tradeId: string;
+        };
+        PerpetualV2SourceContext: {
+            producerId?: string;
+            sourceMode?: "SOURCE_MODE_DIRECT" | "SOURCE_MODE_RELAY" | "SOURCE_MODE_BACKFILL" | "SOURCE_MODE_DERIVED";
+        };
+        PerpetualV2Uint64: string;
         ResolutionEvent: {
             block_number?: number;
             bond?: string;
@@ -623,6 +1030,7 @@ export type components = {
             outcome_0_volume_share_pct: number;
             outcome_0_volume_usd: number;
             outcome_1_volume_usd: number;
+            outcomes_known?: boolean;
             trade_count: number;
             volume_usd: number;
             window_seconds: number;
@@ -654,7 +1062,48 @@ export type components = {
         };
     };
     responses: {
+        CatalogResetRequired: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        EventIndexUnavailable: {
+            headers: {
+                "Retry-After"?: string;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
         IPNotWhitelisted: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        PerpetualHistoryBadRequest: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        PerpetualHistoryNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorResponse"];
+            };
+        };
+        PerpetualHistoryUnavailable: {
             headers: {
                 [name: string]: unknown;
             };
@@ -693,7 +1142,17 @@ export type components = {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        CatalogCursor: string;
+        CatalogLimit: number;
+        CatalogProvider: "kalshi" | "polymarket";
+        PerpetualHistoryCursor: string;
+        PerpetualHistoryFrom: string;
+        PerpetualHistoryInstrument: string;
+        PerpetualHistoryLimit: number;
+        PerpetualHistoryTo: string;
+        PerpetualHistoryVenue: "hyperliquid" | "hyperliquid_perps" | "polymarket_perps" | "kalshi_margin";
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -761,6 +1220,7 @@ export interface operations {
                 fmt?: "binary";
                 outcome?: number;
                 provider: "kalshi" | "polymarket" | "predictfun" | "hyperliquid" | "dome" | "kalshi_offchain";
+                series?: "trades" | "mid";
                 start: string;
                 timeframe_seconds: 1 | 60 | 300 | 900 | 3600 | 14400 | 86400;
             };
@@ -804,7 +1264,14 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            503: components["responses"]["RateLimiterUnavailable"];
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     postCandlesBatch: {
@@ -849,6 +1316,260 @@ export interface operations {
                 };
             };
             503: components["responses"]["RateLimiterUnavailable"];
+        };
+    };
+    getCatalogChanges: {
+        parameters: {
+            query: {
+                cursor: components["parameters"]["CatalogCursor"];
+                limit?: components["parameters"]["CatalogLimit"];
+                provider: components["parameters"]["CatalogProvider"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogChanges"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            410: components["responses"]["CatalogResetRequired"];
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getCatalogSnapshot: {
+        parameters: {
+            query: {
+                limit?: number;
+                page_token?: string;
+                provider: components["parameters"]["CatalogProvider"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        as_of: string;
+                        cursor: string;
+                        next_page_token?: string;
+                        provider: "kalshi" | "polymarket";
+                        records: components["schemas"]["CatalogRecord"][];
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            410: components["responses"]["CatalogResetRequired"];
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    streamCatalogChanges: {
+        parameters: {
+            query: {
+                cursor: components["parameters"]["CatalogCursor"];
+                provider: components["parameters"]["CatalogProvider"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            101: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listEvents: {
+        parameters: {
+            query?: {
+                category?: string;
+                closes_after?: string;
+                closes_before?: string;
+                cursor?: string;
+                executable_venue?: string;
+                include_markets?: boolean;
+                limit?: number;
+                min_venues?: number;
+                q?: string;
+                routable?: boolean;
+                sort?: "close_time" | "start_time" | "newest" | "markets";
+                starts_after?: string;
+                starts_before?: string;
+                status?: string;
+                venue?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventListResponse"];
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["EventIndexUnavailable"];
+        };
+    };
+    getEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        as_of: string;
+                        event: components["schemas"]["Event"];
+                    };
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["EventIndexUnavailable"];
         };
     };
     resolveMarketIdentifiers: {
@@ -1021,6 +1742,80 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMarketOrderbook: {
+        parameters: {
+            query?: {
+                depth?: number;
+                fmt?: "json" | "protobuf";
+            };
+            header?: never;
+            path: {
+                market_id: string;
+                provider: "kalshi" | "polymarket" | "predictfun" | "hyperliquid" | "kalshi_offchain" | "dome";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    Vary?: string;
+                    "X-Kairos-Contract-Id"?: string;
+                    "X-Kairos-Current-Age-Ms"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderbookResponse"];
+                    "application/x-protobuf": string;
+                };
             };
             400: {
                 headers: {
@@ -1414,6 +2209,243 @@ export interface operations {
             503: components["responses"]["RateLimiterUnavailable"];
         };
     };
+    lookupMatchedMarkets: {
+        parameters: {
+            query: {
+                markets: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        as_of: string;
+                        markets: {
+                            [key: string]: components["schemas"]["MatchedMarketLookupEntry"];
+                        };
+                    };
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["EventIndexUnavailable"];
+        };
+    };
+    getMatchedMarket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                market_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MatchedMarketWithEvent"] & {
+                        as_of: string;
+                    };
+                };
+            };
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["EventIndexUnavailable"];
+        };
+    };
+    listPerpetualCandles: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["PerpetualHistoryCursor"];
+                from?: components["parameters"]["PerpetualHistoryFrom"];
+                interval?: "1s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d";
+                kind?: "trade" | "mark";
+                limit?: components["parameters"]["PerpetualHistoryLimit"];
+                to?: components["parameters"]["PerpetualHistoryTo"];
+            };
+            header?: never;
+            path: {
+                instrument: components["parameters"]["PerpetualHistoryInstrument"];
+                venue: components["parameters"]["PerpetualHistoryVenue"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PerpetualV2Candle"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["PerpetualHistoryBadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: components["responses"]["PerpetualHistoryNotFound"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["RateLimiterUnavailable"];
+        };
+    };
+    listPerpetualFunding: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["PerpetualHistoryCursor"];
+                from?: components["parameters"]["PerpetualHistoryFrom"];
+                limit?: components["parameters"]["PerpetualHistoryLimit"];
+                to?: components["parameters"]["PerpetualHistoryTo"];
+            };
+            header?: never;
+            path: {
+                instrument: components["parameters"]["PerpetualHistoryInstrument"];
+                venue: components["parameters"]["PerpetualHistoryVenue"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PerpetualV2FundingRateUpdate"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["PerpetualHistoryBadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: components["responses"]["PerpetualHistoryNotFound"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["PerpetualHistoryUnavailable"];
+        };
+    };
+    listPerpetualLiquidations: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["PerpetualHistoryCursor"];
+                from?: components["parameters"]["PerpetualHistoryFrom"];
+                limit?: components["parameters"]["PerpetualHistoryLimit"];
+                to?: components["parameters"]["PerpetualHistoryTo"];
+            };
+            header?: never;
+            path: {
+                instrument: components["parameters"]["PerpetualHistoryInstrument"];
+                venue: components["parameters"]["PerpetualHistoryVenue"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PerpetualV2PublicLiquidation"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["PerpetualHistoryBadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: components["responses"]["PerpetualHistoryNotFound"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["RateLimiterUnavailable"];
+        };
+    };
     getPerpetualSnapshot: {
         parameters: {
             query?: {
@@ -1422,7 +2454,7 @@ export interface operations {
             header?: never;
             path: {
                 instrument: string;
-                venue: "hyperliquid" | "polymarket_perps" | "kalshi_margin";
+                venue: "hyperliquid" | "hyperliquid_perps" | "polymarket_perps" | "kalshi_margin";
             };
             cookie?: never;
         };
@@ -1464,6 +2496,94 @@ export interface operations {
                 };
             };
             503: components["responses"]["RateLimiterUnavailable"];
+        };
+    };
+    listPerpetualMarketState: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["PerpetualHistoryCursor"];
+                from?: components["parameters"]["PerpetualHistoryFrom"];
+                limit?: components["parameters"]["PerpetualHistoryLimit"];
+                to?: components["parameters"]["PerpetualHistoryTo"];
+            };
+            header?: never;
+            path: {
+                instrument: components["parameters"]["PerpetualHistoryInstrument"];
+                venue: components["parameters"]["PerpetualHistoryVenue"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PerpetualV2MarketStateUpdate"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["PerpetualHistoryBadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: components["responses"]["PerpetualHistoryNotFound"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["PerpetualHistoryUnavailable"];
+        };
+    };
+    listPerpetualTrades: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["PerpetualHistoryCursor"];
+                from?: components["parameters"]["PerpetualHistoryFrom"];
+                limit?: components["parameters"]["PerpetualHistoryLimit"];
+                to?: components["parameters"]["PerpetualHistoryTo"];
+            };
+            header?: never;
+            path: {
+                instrument: components["parameters"]["PerpetualHistoryInstrument"];
+                venue: components["parameters"]["PerpetualHistoryVenue"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["PerpetualV2PublicTrade"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["PerpetualHistoryBadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["IPNotWhitelisted"];
+            404: components["responses"]["PerpetualHistoryNotFound"];
+            429: components["responses"]["RateLimited"];
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            503: components["responses"]["PerpetualHistoryUnavailable"];
         };
     };
     getResolutions: {

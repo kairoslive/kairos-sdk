@@ -1,0 +1,80 @@
+{
+  "count": 1,
+  "exchange_id": "polymarket",
+  "has_more": true,
+  "markets": [
+    {
+      "category": "World",
+      "condition_id": "0x6176cc868c8893cf431ae1e8103d4d4c1fcfcf239c3b3415b672151337125884",
+      "end_date": "2027-04-01T03:59:00Z",
+      "event_id": "25827",
+      "exchange_id": "polymarket",
+      "fee_type": null,
+      "fees_enabled": false,
+      "group_slug": null,
+      "icon": "https://polymarket-upload.s3.us-east-2.amazonaws.com/will-russia-capture-sofiivka-by-april-30-xHE-DWW9kL3z.jpg",
+      "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/will-russia-capture-sofiivka-by-april-30-xHE-DWW9kL3z.jpg",
+      "market_id": "1007579",
+      "match_delay_ms": 0,
+      "neg_risk": false,
+      "open_time": "2025-12-23T23:02:06Z",
+      "outcomes": [
+        {
+          "normalized_outcome": "yes",
+          "outcome": "Yes",
+          "token_id": "53233529358602879115478722993262404502732073224174276202211965211706009589067"
+        },
+        {
+          "normalized_outcome": "no",
+          "outcome": "No",
+          "token_id": "76350537296247188972152277947349396667408693228883257954471424426267688952517"
+        }
+      ],
+      "protocol_version": "v1",
+      "raw": {
+        "category": "World",
+        "challenge_window_ends_at": null,
+        "condition_id": "0x6176cc868c8893cf431ae1e8103d4d4c1fcfcf239c3b3415b672151337125884",
+        "description": "This market will resolve to “Yes” if, according to the ISW map, Russia captures the Sumy railroad station located on Pryvokzalna ploscha between market creation and the specified date, 11:59 PM ET. The railroad station will be considered captured if any part of the train station icon is shaded under a below specified layer on the ISW map (https://storymaps.arcgis.com/stories/36a7f6a6f5a9448496de641cf64bd375) by the resolution date. Otherwise, the market will resolve to “No”. For any change on the ISW map to qualify for this market’s resolution, the relevant shading must persist through the next full ISW daily update cycle. If ISW skips a day, shading must persist until the next finalized ISW update is published, regardless of the date. Any continuous shading under the following layers will qualify: - Assessed Russian-Controlled Terrain - Assessed Russian Advances Shading under the following layers will not qualify: - Assessed Russian Infiltration Areas - Claimed Russian Territory Once a qualifying condition is met, any subsequent loss of control will not be considered towards the resolution of this market. If Russia comes into control of the specified territory as a result of a negotiated settlement, this will qualify for a 'Yes' resolution, regardless of whether it is shaded under a qualifying layer on the ISW map. However, an announcement of a negotiated settlement that gives Russia de jure control will not qualify. Actual control must be established. Train Station Location: https://polymarket-upload.s3.us-east-2.amazonaws.com/sumy+train+station.jpg Sumy Location: https://polymarket-upload.s3.us-east-2.amazonaws.com/sumy+location.jpg Location on Google Maps: https://maps.app.goo.gl/vd3fmfpUTB6BooEb9 The primary resolution source for this market will be the ISW Ukraine map. If the ISW map is rendered unavailable, information from DeepStateMap (https://deepstatemap.live/) may be used. If information from both the ISW and DeepStateMap are rendered permanently unavailable, a consensus of credible reporting may be used. Note: Any temporary glitches or errors in the map will not be considered.",
+        "event_id": "25827",
+        "event_slug": "will-russia-capture-sumy-before-october",
+        "event_title": "Will Russia capture Sumy by...?",
+        "expires_at": "2027-04-01T03:59:00Z",
+        "fee_type": "",
+        "fees_enabled": 0,
+        "group_slug": "",
+        "icon_url": "https://polymarket-upload.s3.us-east-2.amazonaws.com/will-russia-capture-sofiivka-by-april-30-xHE-DWW9kL3z.jpg",
+        "image_url": "https://polymarket-upload.s3.us-east-2.amazonaws.com/will-russia-capture-sofiivka-by-april-30-xHE-DWW9kL3z.jpg",
+        "listed_at": "2025-12-23T23:02:06Z",
+        "market_id": "1007579",
+        "name": "Will Russia capture Sumy by March 31, 2027?",
+        "neg_risk": false,
+        "no_sub_title": null,
+        "outcomes": [
+          "Yes",
+          "No"
+        ],
+        "payout_numerators": [],
+        "proposed_price": null,
+        "protocol_version": "v1",
+        "resolution_source": "https://storymaps.arcgis.com/stories/36a7f6a6f5a9448496de641cf64bd375",
+        "resolution_status": "",
+        "resolved_ts": null,
+        "status": "open",
+        "taker_base_fee_bps": null,
+        "tick_size": 0.001,
+        "token_ids": [
+          "53233529358602879115478722993262404502732073224174276202211965211706009589067",
+          "76350537296247188972152277947349396667408693228883257954471424426267688952517"
+        ],
+        "updated_at_unix": 1796781151,
+        "yes_sub_title": null
+      },
+      "status": "open",
+      "taker_base_fee_bps": null,
+      "tick_size": 0.001,
+      "title": "Will Russia capture Sumy by March 31, 2027?"
+    }
+  ],
+  "next_cursor": "1007579"
+}

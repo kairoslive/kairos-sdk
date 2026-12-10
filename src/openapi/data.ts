@@ -32,6 +32,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/markets/discover/v2/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["discoverCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/markets/discover/v2/expiring": {
         parameters: {
             query?: never;
@@ -362,6 +378,22 @@ export type paths = {
         get?: never;
         put?: never;
         post: operations["getMarketDetails"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/markets/equity/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEquityHistory"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -768,6 +800,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/sports/futures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSportsFutures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sports/game-markets": {
         parameters: {
             query?: never;
@@ -832,22 +880,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/sports/matching-markets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getSportsMatchingMarkets"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/sports/metadata": {
         parameters: {
             query?: never;
@@ -896,22 +928,6 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
-    "/sports/trending-matched": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getSportsTrendingMatched"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/sports/upcoming-events": {
         parameters: {
             query?: never;
@@ -952,6 +968,38 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getTraderAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trader-stats/backtest-opening/{wallet_address}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["getBacktestOpeningInventory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trader-stats/category-breakdown/{wallet_address}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getTraderCategoryBreakdown"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1112,6 +1160,22 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getTxoddsFixtureTiming"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/wallet-tokens/{provider}/{wallet}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWalletTokens"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1415,8 +1479,9 @@ export type components = {
             total: number;
         };
         HyperliquidPublicMetadata: {
+            dex: string | null;
             kind: "hyperliquid";
-            listing_namespace: "validator_main_dex";
+            listing_namespace: "validator_main_dex" | "hip3";
             margin_table_id: number;
             venue_margin_mode: string | null;
         };
@@ -1549,6 +1614,7 @@ export type components = {
             venues: components["schemas"]["MarketLinkVenue"][];
         };
         MarketLinksFeaturedResponse: {
+            catalogRevision?: string;
             links: components["schemas"]["MarketLinkRow"][];
             nextCursor: string | null;
         };
@@ -1823,6 +1889,8 @@ export type components = {
             contract_multiplier: string | null;
             display_symbol: string;
             environment: string;
+            execution_instrument_id: string | null;
+            execution_venue: "hyperliquid_perps" | "polymarket_perps" | "kalshi_margin";
             instrument_id: string;
             integration_id: string;
             isolated_only: boolean | null;
@@ -1844,7 +1912,7 @@ export type components = {
             environment: string;
             funding: boolean;
             instruments: boolean;
-            market_data_service: "agora";
+            market_data_service: "market_data_api";
             market_state: boolean;
             notes: string[];
             trades: boolean;
@@ -2275,6 +2343,30 @@ export type components = {
             gameId: string;
             markets: components["schemas"]["SportsNormalizedMarket"][];
         };
+        SportsFuturesEvent: {
+            eventId: string;
+            image: string | null;
+            league: string | null;
+            marketsCount: number;
+            outcomes: components["schemas"]["SportsFuturesOutcome"][];
+            provider: "polymarket" | "predictfun" | "hyperliquid";
+            sport: string;
+            sportFamily: string;
+            title: string;
+            volume: number;
+        };
+        SportsFuturesOutcome: {
+            conditionId: string | null;
+            label: string | null;
+            marketId: string;
+            price: number | null;
+            tokenId: string | null;
+        };
+        SportsFuturesResponse: {
+            futures: components["schemas"]["SportsFuturesEvent"][];
+            nextOffset?: number | null;
+            total?: number;
+        };
         SportsGameMarketFamily: {
             key: string;
             kind?: "spread" | "total";
@@ -2444,9 +2536,6 @@ export type components = {
             title?: string;
             tokenId?: string;
         };
-        SportsMatchingMarketsResponse: {
-            [key: string]: components["schemas"]["SportsMatchingMarketEntry"];
-        };
         SportsMatchingProvider: {
             awayMarketId?: string | null;
             awayPrice?: number | null;
@@ -2543,29 +2632,6 @@ export type components = {
             thirdPlace?: components["schemas"]["SportsBracketMatch"] | null;
             winner: null;
         };
-        SportsTrendingMatch: {
-            icon: string | null;
-            image: string | null;
-            kalshi: components["schemas"]["SportsTrendingMatchKalshiSide"];
-            polymarket: components["schemas"]["SportsTrendingMatchPolymarketSide"];
-            slug: string;
-            title: string;
-            volume1h: number;
-        };
-        SportsTrendingMatchedResponse: {
-            count: number;
-            matches: components["schemas"]["SportsTrendingMatch"][];
-        };
-        SportsTrendingMatchKalshiSide: {
-            eventTicker: string | null;
-            marketId: string | null;
-            price: number | null;
-        };
-        SportsTrendingMatchPolymarketSide: {
-            marketId: string;
-            price: number | null;
-            tokenId: string | null;
-        };
         SportsUpcomingEvent: {
             awaitingLive?: boolean;
             drawPrice: number | null;
@@ -2643,6 +2709,26 @@ export type components = {
             losing_positions: number;
             win_rate: number;
             winning_positions: number;
+        };
+        TraderCategoryBreakdown: {
+            categories: components["schemas"]["TraderCategoryEntry"][];
+            coverage_pct: number;
+            observed_since: string | null;
+            provider: "polymarket";
+            snapshot_at: string;
+            snapshot_id: string;
+            wallet_address: string;
+            wallet_observed: boolean;
+            window: "30d";
+        };
+        TraderCategoryEntry: {
+            category: string | null;
+            category_id: string;
+            name: string | null;
+            parent_category_id: string | null;
+            realized_pnl: string;
+            trade_count: number;
+            volume: string;
         };
         TraderPerformance: {
             closed_positions: number;
@@ -2746,6 +2832,7 @@ export type components = {
             amount: number;
             asset?: string;
             bio?: string;
+            costBasisUsd?: string;
             displayUsernamePublic: boolean;
             name?: string;
             outcomeIndex: number;
@@ -2753,6 +2840,8 @@ export type components = {
             profileImageOptimized?: string;
             proxyWallet: string;
             pseudonym?: string;
+            realizedPnlUsd?: string;
+            unrealizedPnlUsd?: string;
             verified: boolean;
         };
         TraderTopHoldersResponse: components["schemas"]["TraderTopHoldersToken"][];
@@ -2780,6 +2869,7 @@ export type components = {
             coverage_hours: number;
             has_more: boolean;
             indexing: boolean;
+            next_cursor?: string | null;
             oldest_available_ts?: number | null;
             source: string;
             trades: components["schemas"]["TradesTrade"][];
@@ -2790,6 +2880,7 @@ export type components = {
             outcome_0_pressure_pct: number;
             outcome_0_volume_usd: number;
             outcome_1_volume_usd: number;
+            outcomes_known?: boolean;
             source: string;
             trade_count: number;
             volume_usd: number;
@@ -3178,6 +3269,83 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DataError"];
                 };
+            };
+        };
+    };
+    discoverCalendar: {
+        parameters: {
+            query: {
+                calendar_days: string;
+                calendar_providers?: string;
+                category?: "all" | "politics" | "crypto" | "sports" | "esports" | "finance" | "tech" | "world" | "weather" | "elections" | "geopolitics" | "culture" | "economy" | "climate & science";
+                market_ids?: string;
+                max_price?: number;
+                min_price?: number;
+                min_volume_1h?: number;
+                provider?: string;
+                search?: string;
+                subcategory?: string;
+                tag_ids?: string;
+                tag_slug?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        days: {
+                            count: number;
+                            day: number;
+                            markets: {
+                                condition_id?: string | null;
+                                eventTitle?: string;
+                                expiration?: string | null;
+                                gameId?: string;
+                                id: string;
+                                outcomeIndex?: number;
+                                outcomeLabel?: string | null;
+                                provider: string;
+                                ticker?: string;
+                                title?: string;
+                                token_id?: string | null;
+                                volume24h?: number;
+                            }[];
+                        }[];
+                        timestamp: string;
+                        total: number;
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -3680,6 +3848,7 @@ export interface operations {
     getFeaturedMarketLinks: {
         parameters: {
             query?: {
+                consistent?: boolean;
                 cursor?: string;
                 limit?: number;
             };
@@ -3699,6 +3868,14 @@ export interface operations {
                 };
             };
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4032,6 +4209,48 @@ export interface operations {
             };
         };
     };
+    getEquityHistory: {
+        parameters: {
+            query: {
+                period?: "5d" | "1mo";
+                symbol: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        prices: {
+                            price: number;
+                            timestamp: number;
+                        }[];
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["DataPublicUnauthorized"];
+            422: components["responses"]["DataValidationError"];
+            429: components["responses"]["DataRateLimited"];
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getEquitySnapshot: {
         parameters: {
             query: {
@@ -4211,7 +4430,7 @@ export interface operations {
     listPerpetualInstruments: {
         parameters: {
             query?: {
-                venue?: components["schemas"]["PerpetualVenue"];
+                venue?: "hyperliquid" | "hyperliquid_perps" | "polymarket_perps" | "kalshi_margin";
             };
             header?: never;
             path?: never;
@@ -5000,6 +5219,34 @@ export interface operations {
             429: components["responses"]["DataRateLimited"];
         };
     };
+    getSportsFutures: {
+        parameters: {
+            query?: {
+                category?: string;
+                limit?: number;
+                mode?: "sports" | "esports";
+                offset?: number;
+                providers?: string;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SportsFuturesResponse"];
+                };
+            };
+            429: components["responses"]["DataRateLimited"];
+        };
+    };
     getSportsGameMarkets: {
         parameters: {
             query?: {
@@ -5101,31 +5348,6 @@ export interface operations {
             429: components["responses"]["DataRateLimited"];
         };
     };
-    getSportsMatchingMarkets: {
-        parameters: {
-            query: {
-                live?: "true" | "false";
-                slugs: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SportsMatchingMarketsResponse"];
-                };
-            };
-            422: components["responses"]["DataValidationError"];
-            429: components["responses"]["DataRateLimited"];
-        };
-    };
     getSportsMetadata: {
         parameters: {
             query?: never;
@@ -5193,30 +5415,6 @@ export interface operations {
             429: components["responses"]["DataRateLimited"];
         };
     };
-    getSportsTrendingMatched: {
-        parameters: {
-            query?: {
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SportsTrendingMatchedResponse"];
-                };
-            };
-            422: components["responses"]["DataValidationError"];
-            429: components["responses"]["DataRateLimited"];
-        };
-    };
     getSportsUpcomingEvents: {
         parameters: {
             query?: {
@@ -5264,6 +5462,7 @@ export interface operations {
                 market: string;
                 minBalance?: number;
                 provider?: string;
+                sort?: "shares" | "pnl";
             };
             header?: never;
             path?: never;
@@ -5333,6 +5532,105 @@ export interface operations {
             422: components["responses"]["DataValidationError"];
             429: components["responses"]["DataRateLimited"];
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getBacktestOpeningInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wallet_address: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    before_ms: number;
+                    provider: "polymarket" | "predictfun";
+                    through_ms: number;
+                    token_ids: string[];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        before_ms: number;
+                        provider: "polymarket" | "predictfun";
+                        shares: {
+                            [key: string]: string;
+                        };
+                        through_ms: number;
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTraderCategoryBreakdown: {
+        parameters: {
+            query?: {
+                provider?: "polymarket";
+                window?: "30d";
+            };
+            header?: never;
+            path: {
+                wallet_address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraderCategoryBreakdown"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: components["responses"]["DataValidationError"];
+            429: components["responses"]["DataRateLimited"];
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5460,7 +5758,9 @@ export interface operations {
     getTraderTrades: {
         parameters: {
             query?: {
+                end?: string;
                 provider?: string;
+                start?: string;
                 trade_limit?: number;
                 trade_offset?: number;
             };
@@ -5501,6 +5801,7 @@ export interface operations {
             query: {
                 before?: number | null;
                 contract_id: string;
+                cursor?: string;
                 limit?: number | null;
                 provider: string;
                 trigger_ingest?: boolean;
@@ -5696,6 +5997,14 @@ export interface operations {
             };
             422: components["responses"]["DataValidationError"];
             429: components["responses"]["DataRateLimited"];
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataError"];
+                };
+            };
         };
     };
     getTxoddsFixtureTimeseries: {
@@ -5768,6 +6077,55 @@ export interface operations {
                 content?: never;
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getWalletTokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: "polymarket" | "predictfun";
+                wallet: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        provider: string;
+                        tokens: {
+                            marketId?: string | null;
+                            outcome: string;
+                            title: string;
+                            tokenId: string;
+                        }[];
+                        truncated: boolean;
+                        unnamed: number;
+                        wallet: string;
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["DataPublicUnauthorized"];
+            403: components["responses"]["DataForbidden"];
+            422: components["responses"]["DataValidationError"];
+            429: components["responses"]["DataRateLimited"];
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

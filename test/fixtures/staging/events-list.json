@@ -1,0 +1,252 @@
+{
+  "events": [
+    {
+      "id": "ev_cG9seW1hcmtldDoxNTI2MDI5",
+      "title": "Counter-Strike: DENDELE CS vs BARCA (BO3) - ESL Challenger League South America Cup #4 Playoffs",
+      "status": "live",
+      "category": "Esports",
+      "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/counter-strike-image-16c415c538.png",
+      "venues": [
+        "polymarket",
+        "predictfun"
+      ],
+      "venue_events": [
+        {
+          "exchange_id": "polymarket",
+          "event_id": "1526029"
+        },
+        {
+          "exchange_id": "predictfun",
+          "event_id": "cs2-dendel-bar2-2026-12-08"
+        }
+      ],
+      "market_count": 4,
+      "start_time": "2026-12-08T22:00:00Z",
+      "first_close_time": "2026-12-09T04:00:00Z",
+      "last_close_time": "2026-12-09T04:00:00Z",
+      "markets": [
+        {
+          "id": "1ea6c1d9-95ef-4b6e-a1f5-23bb15c55bca",
+          "event_id": "ev_cG9seW1hcmtldDoxNTI2MDI5",
+          "title": "Counter-Strike: DENDELE CS vs BARCA - Map 2 Winner",
+          "status": "live",
+          "category": "Esports",
+          "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/counter-strike-image-16c415c538.png",
+          "start_time": "2026-12-08T22:00:00Z",
+          "close_time": "2026-12-09T04:00:00Z",
+          "listed_at": "2026-12-08T01:41:34.639Z",
+          "outcomes": {
+            "yes": "DENDELE CS",
+            "no": "BARCA"
+          },
+          "venues": [
+            {
+              "exchange_id": "polymarket",
+              "market_id": "0x01b82131931cdc6715b88dc196366717a9000000000000000000000000000000",
+              "token_id_yes": "777641802662099464625952033273226629186413269528966024357716431019586879488",
+              "token_id_no": "777641802662099464625952033273226629186413269528966024357716431019586879489",
+              "outcome_yes_label": "DENDELE CS",
+              "outcome_no_label": "BARCA",
+              "title": "Counter-Strike: DENDELE CS vs BARCA - Map 2 Winner",
+              "tick_size": 0.001,
+              "open": true,
+              "executable": true
+            },
+            {
+              "exchange_id": "predictfun",
+              "market_id": "5112043",
+              "token_id_yes": "87291738131712229537670267031575710010306187797109880361561760244483101161828",
+              "token_id_no": "35531191085582668949920701656493987417506301529799248372784004177644100913674",
+              "outcome_yes_label": "DENDEL",
+              "outcome_no_label": "BAR2",
+              "title": "Counter-Strike: DENDELE CS vs BARCA - Map 2 Winner",
+              "tick_size": 0.01,
+              "open": true,
+              "executable": true
+            }
+          ],
+          "executable_venues": [
+            "polymarket",
+            "predictfun"
+          ],
+          "route": {
+            "provider": "polymarket",
+            "market_id": "0x01b82131931cdc6715b88dc196366717a9000000000000000000000000000000",
+            "market": "polymarket:0x01b82131931cdc6715b88dc196366717a9000000000000000000000000000000"
+          },
+          "books": {
+            "yes": "syn_ed25aaeb41024419",
+            "no": "syn_161ee8eb2cf09b0b"
+          }
+        },
+        {
+          "id": "531e1994-4695-4cd6-a710-783415f08774",
+          "event_id": "ev_cG9seW1hcmtldDoxNTI2MDI5",
+          "title": "Games Total: O/U 2.5",
+          "status": "live",
+          "category": "Esports",
+          "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/counter-strike-image-16c415c538.png",
+          "start_time": "2026-12-08T22:00:00Z",
+          "close_time": "2026-12-09T04:00:00Z",
+          "listed_at": "2026-12-08T01:41:34.746Z",
+          "outcomes": {
+            "yes": "Over",
+            "no": "Under"
+          },
+          "venues": [
+            {
+              "exchange_id": "polymarket",
+              "market_id": "0x0136e796c5fd83a84613cbc429c5a4e394000000000000000000000000000000",
+              "token_id_yes": "549320958330219022113201470465831087521262818107848095775930768804544512000",
+              "token_id_no": "549320958330219022113201470465831087521262818107848095775930768804544512001",
+              "outcome_yes_label": "Over",
+              "outcome_no_label": "Under",
+              "title": "Games Total: O/U 2.5",
+              "tick_size": 0.001,
+              "open": true,
+              "executable": true
+            },
+            {
+              "exchange_id": "predictfun",
+              "market_id": "5112044",
+              "token_id_yes": "60589402304196042713160226080298302405347440342197601744945645891190555689341",
+              "token_id_no": "101906791383074229223488242934423323801956970261015407083742346349124982830960",
+              "outcome_yes_label": "Over 2.5",
+              "outcome_no_label": "Under 2.5",
+              "title": "Games Total: O/U 2.5",
+              "tick_size": 0.01,
+              "open": true,
+              "executable": true
+            }
+          ],
+          "executable_venues": [
+            "polymarket",
+            "predictfun"
+          ],
+          "route": {
+            "provider": "polymarket",
+            "market_id": "0x0136e796c5fd83a84613cbc429c5a4e394000000000000000000000000000000",
+            "market": "polymarket:0x0136e796c5fd83a84613cbc429c5a4e394000000000000000000000000000000"
+          },
+          "books": {
+            "yes": "syn_fd4b6c0c45a90206",
+            "no": "syn_80d15934929dab69"
+          }
+        },
+        {
+          "id": "cb321efe-d24c-43ea-8be7-286b189fe852",
+          "event_id": "ev_cG9seW1hcmtldDoxNTI2MDI5",
+          "title": "Counter-Strike: DENDELE CS vs BARCA - Map 1 Winner",
+          "status": "live",
+          "category": "Esports",
+          "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/counter-strike-image-16c415c538.png",
+          "start_time": "2026-12-08T22:00:00Z",
+          "close_time": "2026-12-09T04:00:00Z",
+          "listed_at": "2026-12-08T01:41:34.541Z",
+          "outcomes": {
+            "yes": "DENDELE CS",
+            "no": "BARCA"
+          },
+          "venues": [
+            {
+              "exchange_id": "polymarket",
+              "market_id": "0x0178c25d0a0ae00cc7d7089e325bccf844000000000000000000000000000000",
+              "token_id_yes": "665675943480586634733654762802964683305824929053258606106967546374568017920",
+              "token_id_no": "665675943480586634733654762802964683305824929053258606106967546374568017921",
+              "outcome_yes_label": "DENDELE CS",
+              "outcome_no_label": "BARCA",
+              "title": "Counter-Strike: DENDELE CS vs BARCA - Map 1 Winner",
+              "tick_size": 0.001,
+              "open": true,
+              "executable": true
+            },
+            {
+              "exchange_id": "predictfun",
+              "market_id": "5112042",
+              "token_id_yes": "40564396807264099493286563377341474144295514039032844333940741020453766138801",
+              "token_id_no": "6175186933199631986209984530348329803389569054488546154608649217350444611229",
+              "outcome_yes_label": "DENDEL",
+              "outcome_no_label": "BAR2",
+              "title": "Counter-Strike: DENDELE CS vs BARCA - Map 1 Winner",
+              "tick_size": 0.01,
+              "open": true,
+              "executable": true
+            }
+          ],
+          "executable_venues": [
+            "polymarket",
+            "predictfun"
+          ],
+          "route": {
+            "provider": "polymarket",
+            "market_id": "0x0178c25d0a0ae00cc7d7089e325bccf844000000000000000000000000000000",
+            "market": "polymarket:0x0178c25d0a0ae00cc7d7089e325bccf844000000000000000000000000000000"
+          },
+          "books": {
+            "yes": "syn_9b97022222d70283",
+            "no": "syn_c3bbf73c5ba9209e"
+          }
+        },
+        {
+          "id": "d14ab693-a3a9-43d1-9ea0-6795b17fcfc5",
+          "event_id": "ev_cG9seW1hcmtldDoxNTI2MDI5",
+          "title": "Map Handicap: DEN (-1.5) vs BARCA (+1.5)",
+          "status": "live",
+          "category": "Esports",
+          "image": "https://polymarket-upload.s3.us-east-2.amazonaws.com/counter-strike-image-16c415c538.png",
+          "start_time": "2026-12-08T22:00:00Z",
+          "close_time": "2026-12-09T04:00:00Z",
+          "listed_at": "2026-12-08T07:01:34.609Z",
+          "outcomes": {
+            "yes": "DENDELE CS",
+            "no": "BARCA"
+          },
+          "venues": [
+            {
+              "exchange_id": "polymarket",
+              "market_id": "0x0108d2e4332155c70448d6d95074dcf215000000000000000000000000000000",
+              "token_id_yes": "467903144086799718427605179631333100699537654490039862943139435759750086656",
+              "token_id_no": "467903144086799718427605179631333100699537654490039862943139435759750086657",
+              "outcome_yes_label": "DENDELE CS",
+              "outcome_no_label": "BARCA",
+              "title": "Map Handicap: DEN (-1.5) vs BARCA (+1.5)",
+              "tick_size": 0.001,
+              "open": true,
+              "executable": true
+            },
+            {
+              "exchange_id": "predictfun",
+              "market_id": "5115219",
+              "token_id_yes": "19207862202279697323685346681120315518367903839863689534574982999036496246029",
+              "token_id_no": "89208162832322766754367504955504852720948696275044666501334670048660312623810",
+              "outcome_yes_label": "DENDEL",
+              "outcome_no_label": "BAR2",
+              "title": "Map Handicap: DEN (-1.5) vs BARCA (+1.5)",
+              "tick_size": 0.01,
+              "open": true,
+              "executable": true
+            }
+          ],
+          "executable_venues": [
+            "polymarket",
+            "predictfun"
+          ],
+          "route": {
+            "provider": "polymarket",
+            "market_id": "0x0108d2e4332155c70448d6d95074dcf215000000000000000000000000000000",
+            "market": "polymarket:0x0108d2e4332155c70448d6d95074dcf215000000000000000000000000000000"
+          },
+          "books": {
+            "yes": "syn_c27ea2559708a34c",
+            "no": "syn_f2936dadbacc35c5"
+          }
+        }
+      ]
+    }
+  ],
+  "count": 1,
+  "total": 1019,
+  "next_cursor": "eyJzIjoiY2xvc2VfdGltZSIsImsiOjE3OTY3ODg4MDAwMDAsImkiOiJldl9jRzlzZVcxaGNtdGxkRG94TlRJMk1ESTUifQ",
+  "has_more": true,
+  "as_of": "2026-12-09T02:14:40.21281954Z"
+}

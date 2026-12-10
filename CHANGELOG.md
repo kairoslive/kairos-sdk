@@ -12,6 +12,32 @@
 - Embedded wallets such as Privy's: a wallet that refuses to switch to a chain its app has not configured (EIP-1193 `4901`) still answers signature-only steps, since each signature names its own chain. The SDK then switches the wallet back to the chain it was on. Transactions still need the switch, and a user who declines the switch is never asked to sign.
 - `wallet_sendCalls` falls back to `fallbackRequests` on any error except the user declining (`4001`, WalletConnect's `5000`, EIP-5792's `5750`, or a "user rejected" message). Privy's embedded wallet passes the method to the chain's RPC node, so the error code depends on the node. An abort stops the fallback before its next transaction. A failed `eth_sendTransaction` request still falls back only when the wallet lacks the method.
 
+## 0.7.0
+
+### Added
+
+- `kairos.markets.orderbook(provider, marketId, opts?)`, `kairos.markets.catalogSnapshot(provider, opts?)`, and `kairos.markets.catalogChanges(provider, cursor, opts?)` for point-in-time orderbooks and incremental catalog sync.
+- `kairos.wallet.perpOrders`, `kairos.wallet.perpPortfolio`, `kairos.wallet.perpTransfer`, `kairos.wallet.withdrawal`, and `kairos.wallet.bridgeQuote` (fully typed from generated OpenAPI schemas) for v3 partner wallet perps, withdrawals, and bridge quotes.
+- Automatic regional cell routing in `PerpsClient` (plus exported `PERPS_CELL_ORIGINS`, `resolveTrustedCellOrigins`, and `extractPerpCellUrl(error)`) when the central execution host returns `503 PERP_UNAVAILABLE` with `cell_url=<base URL>` matching the environment's exact HTTPS cell allowlist (or explicit `trustedCellOrigins` for custom hosts).
+- Live conformance test bench (`test/live/bench.test.ts` + `test/live/coverage-manifest.ts`, `pnpm test:live`) with explicit per-operation classification, unit-test existence verification, runtime coverage enforcement in `after()`, and staging write tests gated behind `KAIROS_LIVE_WRITES=1`.
+- Scrubbed staging response fixtures (`test/fixtures/staging/*.json`) and contract tests (`test/contracts.test.ts`).
+- Restructured `README.md` and focused guides under `docs/` (`v3-partner-guide.md`, `data-apis.md`, `perps.md`, `errors.md`, `live-testing.md`).
+
+### Breaking
+
+Regenerating the OpenAPI types removed four deprecated/decommissioned paths from `DataPaths` and `ExecutionPaths`:
+
+- `DataPaths`:
+  - `/sports/matching-markets` — removed; use `/v1/matched-markets` on `MarketDataPaths` (`sdk.markets`).
+  - `/sports/trending-matched` — removed; use `/v1/matched-markets` on `MarketDataPaths` (`sdk.markets`).
+- `ExecutionPaths`:
+  - `/exchanges/opinion/enable-trading` — removed (Opinion venue decommissioned; no replacement).
+  - `/exchanges/polymarket/enable-imported-trading` — removed; use `/v3/actions` `setup` (`sdk.wallet.setup`) or standard Polymarket enablement.
+
+### Changed
+
+- Regenerated OpenAPI TypeScript definitions (`src/openapi/{data,execution,market-data,perps-execution,perps-market-data}.ts`) from the current Kairos API specifications.
+
 ## 0.6.0
 
 ### Added

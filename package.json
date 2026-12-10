@@ -1,6 +1,6 @@
 {
   "name": "@kairos.trade/sdk",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Kairos SDK: market data, trader stats, perps (Hyperliquid, Polymarket Perps, Kalshi Margin), wallet trading (sign-what-we-send), fees, trade plans, on-chain intents and external signing. No runtime dependencies.",
   "repository": {
     "type": "git",
@@ -53,7 +53,8 @@
   "devDependencies": {
     "@types/node": "^22.10.0",
     "openapi-typescript": "7.13.0",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "viem": "2.58.10"
   },
   "publishConfig": {
     "access": "public",

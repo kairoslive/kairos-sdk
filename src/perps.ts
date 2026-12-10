@@ -46,6 +46,18 @@ export const PERPS_HOSTS = {
   },
 } as const satisfies Record<PerpsEnvironment, { executionUrl: string; marketDataUrl: string; dataUrl: string }>;
 
+/** Exact HTTPS regional executor cell origins allowed per environment for `503 PERP_UNAVAILABLE` routing. */
+export const PERPS_CELL_ORIGINS = {
+  staging: [
+    "https://staging-eu-west-1-polymarket.executor.kairos.trade",
+    "https://staging-ap-northeast-1-predictfun.executor.kairos.trade",
+  ],
+  production: [
+    "https://eu-west-1-polymarket.executor.kairos.trade",
+    "https://ap-northeast-1-predictfun.executor.kairos.trade",
+  ],
+} as const satisfies Record<PerpsEnvironment, readonly string[]>;
+
 export interface PerpsOptions {
   /** Picks the default hosts. Default `staging`. */
   environment?: PerpsEnvironment;
@@ -55,6 +67,11 @@ export interface PerpsOptions {
   marketDataUrl?: string;
   /** Data API base URL (`/perpetuals/venues`, `/perpetuals/instruments`). Overrides `environment`. */
   dataUrl?: string;
+  /**
+   * Explicit HTTPS origins allowed when following `cell_url` hints on `503 PERP_UNAVAILABLE`.
+   * Defaults to `PERPS_CELL_ORIGINS[env]` for the standard Kairos hosts; disabled for custom `executionUrl` unless provided.
+   */
+  trustedCellOrigins?: readonly string[];
   /**
    * The API key triple, sent as `x-client-id`, `x-api-key` and `x-api-secret`. Execution reads need `trade:read`; orders,
    * cancels, cancel-all and reconcile need `trade:execute`. Public market data works without a key, and a key raises
@@ -471,20 +488,31 @@ async function* follow<T, R extends PerpHistoryRange>(page: (range: R) => Promis
  * `error_details.code` is the stable class). `outcomeUnknown` is true when an order or cancel may have taken effect;
  * look the order up with `order()` before you retry.
  */
+const MAX_CELL_CLIENTS = 16;
+
 export class PerpsClient {
   readonly markets: PerpsMarketsClient;
   private readonly http: Http;
   private readonly authenticated: boolean;
+  private readonly baseUrl: string;
+  private readonly authHeaders: Record<string, string>;
+  private readonly execFetch: FetchLike;
+  private readonly trustedCellOrigins: ReadonlySet<string>;
+  private readonly cellClients = new Map<string, Http>();
 
   constructor(options: PerpsOptions = {}) {
     const hosts = PERPS_HOSTS[options.environment ?? "staging"];
     const fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));
     this.markets = new PerpsMarketsClient(options);
     this.authenticated = Boolean(options.auth);
+    this.baseUrl = options.executionUrl ?? hosts.executionUrl;
+    this.authHeaders = restAuthHeaders(options.auth);
+    this.execFetch = options.auth ? noRedirects(fetchImpl) : fetchImpl;
+    this.trustedCellOrigins = resolveTrustedCellOrigins(this.baseUrl, options.trustedCellOrigins);
     this.http = new Http({
-      baseUrl: options.executionUrl ?? hosts.executionUrl,
-      headers: restAuthHeaders(options.auth),
-      fetch: options.auth ? noRedirects(fetchImpl) : fetchImpl,
+      baseUrl: this.baseUrl,
+      headers: this.authHeaders,
+      fetch: this.execFetch,
     });
   }
 
@@ -592,11 +620,30 @@ export class PerpsClient {
     return this.send("GET", path, { query, signal });
   }
 
-  private send<T>(method: "GET" | "POST" | "DELETE", path: string, opts: { query?: Query; body?: unknown; signal?: AbortSignal }): Promise<T> {
+  private async send<T>(method: "GET" | "POST" | "DELETE", path: string, opts: { query?: Query; body?: unknown; signal?: AbortSignal }): Promise<T> {
     if (!this.authenticated) {
-      return Promise.reject(new TypeError("perps execution calls need `auth`: pass { apiKey: { clientId, apiKey, apiSecret } }"));
+      throw new TypeError("perps execution calls need `auth`: pass { apiKey: { clientId, apiKey, apiSecret } }");
     }
-    return this.http.request<T>(method, path, opts);
+    try {
+      return await this.http.request<T>(method, path, opts);
+    } catch (err) {
+      const cellUrl = extractPerpCellUrl(err);
+      if (!cellUrl || !this.trustedCellOrigins.has(cellUrl)) throw err;
+      return await this.cellHttp(cellUrl).request<T>(method, path, opts);
+    }
+  }
+
+  private cellHttp(cellUrl: string): Http {
+    let client = this.cellClients.get(cellUrl);
+    if (!client) {
+      if (this.cellClients.size >= MAX_CELL_CLIENTS) {
+        const oldest = this.cellClients.keys().next().value;
+        if (oldest !== undefined) this.cellClients.delete(oldest);
+      }
+      client = new Http({ baseUrl: cellUrl, headers: this.authHeaders, fetch: this.execFetch });
+      this.cellClients.set(cellUrl, client);
+    }
+    return client;
   }
 }
 
@@ -619,4 +666,48 @@ export function isPerpError(error: unknown, code: string): boolean {
   if (!(error instanceof KairosError)) return false;
   const details = (error.body as Partial<PerpErrorBody> | undefined)?.error_details;
   return error.code === code || details?.code === code;
+}
+
+/** Extracts `cell_url=<base URL>` from a `503 PERP_UNAVAILABLE` error when the executor names the owning regional cell. */
+export function extractPerpCellUrl(error: unknown): string | undefined {
+  return extractCellUrl(error, "PERP_UNAVAILABLE");
+}
+
+/** Extracts `cell_url=<base URL>` from a `503` with this code (`PERP_UNAVAILABLE`, `CELL_UNAVAILABLE`). */
+export function extractCellUrl(error: unknown, code: string): string | undefined {
+  if (!(error instanceof KairosError) || error.status !== 503 || !isPerpError(error, code)) return undefined;
+  const details = (error.body as Partial<PerpErrorBody> | undefined)?.error_details?.details;
+  if (typeof details !== "string") return undefined;
+  const match = /(?:^|[\s,;])cell_url=(https?:\/\/[^\s,;]+)/.exec(details);
+  if (!match) return undefined;
+  try {
+    return new URL(match[1]).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resolves the exact HTTPS cell origins trusted for `baseUrl`. Custom hosts get none unless `explicit` is passed. */
+export function resolveTrustedCellOrigins(baseUrl: string, explicit?: readonly string[]): ReadonlySet<string> {
+  if (explicit !== undefined) {
+    const out = new Set<string>();
+    for (const raw of explicit) {
+      const origin = parseHttpsOrigin(raw);
+      if (origin) out.add(origin);
+    }
+    return out;
+  }
+  const baseOrigin = parseHttpsOrigin(baseUrl);
+  if (baseOrigin === PERPS_HOSTS.staging.executionUrl) return new Set(PERPS_CELL_ORIGINS.staging);
+  if (baseOrigin === PERPS_HOSTS.production.executionUrl) return new Set(PERPS_CELL_ORIGINS.production);
+  return new Set();
+}
+
+function parseHttpsOrigin(raw: string): string | undefined {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" ? url.origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
