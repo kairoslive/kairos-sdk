@@ -29,3 +29,7 @@ Venues such as `hyperliquid_perps` and `polymarket_perps` are served by regional
 - `error_details.details` containing `cell_url=<base URL>`
 
 `PerpsClient` automatically extracts `cell_url` (using `extractPerpCellUrl`) and retries the request against that regional cell only if its exact HTTPS origin is in the environment's allowlist (`PERPS_CELL_ORIGINS` for standard Kairos hosts, or explicit `trustedCellOrigins` for custom `executionUrl` values; since 0.7.0). Otherwise, it rethrows the original `503` error. You can also call `extractPerpCellUrl(err)` and `resolveTrustedCellOrigins(baseUrl)` directly if you inspect errors yourself.
+
+### V3 wallet reads
+
+The wallet client's `perpOrders`, `perpPortfolio`, and `perpTransfer` methods can follow a wallet API `503` with a top-level `cell_url` once, using the same environment allowlist. Set `wallet.trustedCellOrigins` for a custom base URL. In partner mode, the regional executor needs its own wallet sign-in. The SDK keeps that token separate from the base URL credentials. To recover a perp order after a lost response, call `perpOrders` with the original `venue` and `clientOrderId` and leave `open` unset so terminal orders are included. Action creation and signature submission stay on the configured base URL.

@@ -7,6 +7,7 @@ import { isTransient, isUserRejection, marketRef, onChain, retryTransient, sendS
 import { FeesClient } from "./fees.ts";
 import { TradePlansClient } from "./trade-plans.ts";
 import { OnchainIntentsClient } from "./onchain-intents.ts";
+import { resolveTrustedCellOrigins } from "./perps.ts";
 import type { components as ExecutionComponents, operations as ExecutionOperations } from "./openapi/execution.ts";
 
 export { marketRef, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsoredTransaction, type SponsorTransaction } from "./common.ts";
@@ -113,7 +114,9 @@ export type Action =
   | { type: "cancel"; all: true }
   | ({ type: "routedOrder" } & Omit<RoutedOrderInput, "market" | "size" | "maxPrice"> & { market: string; size: string; maxPrice?: string })
   | { type: "comboQuote"; legs: string[]; side: "buy" | "sell"; amount: string }
-  | { type: "combo"; legs: string[]; side: "buy" | "sell"; amount: string; maxPrice?: string; minProceeds?: string };
+  | { type: "combo"; legs: string[]; side: "buy" | "sell"; amount: string; maxPrice?: string; minProceeds?: string }
+  | ExecutionComponents["schemas"]["WalletPerpOrderAction"]
+  | ExecutionComponents["schemas"]["WalletPerpCancelAction"];
 
 /** A step's `type`: the action's type, except a routed order's steps, which are `routed_order`. */
 export type StepType = Exclude<Action["type"], "routedOrder"> | "routed_order";
@@ -491,6 +494,8 @@ export interface WalletClientOptions {
   sponsorTransaction?: SponsorTransaction;
   /** Your Kairos base URL. */
   baseUrl: string;
+  /** Exact HTTPS origins allowed for regional perp reads. Defaults to the Kairos allowlist for standard hosts. */
+  trustedCellOrigins?: readonly string[];
   /** Called before each signature, e.g. to show `description` in your UI. */
   onStep?: (step: Step) => void;
   /** Delay between polls while something is working. Default 2000 ms. */
@@ -529,6 +534,10 @@ export class WalletClient {
   readonly onchain: OnchainIntentsClient;
 
   private readonly http: Http;
+  private readonly regionalClients = new Map<string, WalletClient>();
+  private readonly cellOptions: WalletClientOptions;
+  private readonly baseOrigin: string | undefined;
+  private readonly trustedCellOrigins: ReadonlySet<string>;
   private readonly provider: Eip1193Provider;
   private readonly sponsor?: SponsorTransaction;
   private readonly apiKeyMode: boolean;
@@ -550,6 +559,9 @@ export class WalletClient {
     if (opts.sponsorTransaction !== undefined && typeof opts.sponsorTransaction !== "function") throw new Error("sponsorTransaction must be a function");
     const gas: Record<string, string> = opts.sponsorTransaction ? { "x-kairos-gas": "sponsored" } : {};
     this.http = new Http({ baseUrl: opts.baseUrl, headers: { ...auth, ...gas, "x-kairos-wallet-api": "2" }, fetch: opts.fetch });
+    this.cellOptions = { ...opts, apiKey: key && { ...key }, onLogin: undefined, trustedCellOrigins: [] };
+    this.baseOrigin = URL.canParse(opts.baseUrl) ? new URL(opts.baseUrl).origin : undefined;
+    this.trustedCellOrigins = resolveTrustedCellOrigins(opts.baseUrl, opts.trustedCellOrigins);
     this.provider = opts.provider;
     this.sponsor = opts.sponsorTransaction;
     this.apiKeyMode = !!key;
@@ -694,12 +706,10 @@ export class WalletClient {
       limit: opts.limit,
       clientOrderId: opts.clientOrderId,
     };
-    return this.callerRequest<ExecutionComponents["schemas"]["WalletPerpOrdersResponse"]>(
+    return this.perpRead<ExecutionComponents["schemas"]["WalletPerpOrdersResponse"]>(
       wallet,
-      "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-orders`,
       { query, signal: opts.signal },
-      !this.apiKeyMode,
     );
   }
 
@@ -708,12 +718,10 @@ export class WalletClient {
     wallet: string,
     opts: { venue?: ExecutionComponents["schemas"]["WalletPerpVenue"] } & CallOptions = {},
   ): Promise<ExecutionComponents["schemas"]["WalletPerpPortfolio"]> {
-    return this.callerRequest<ExecutionComponents["schemas"]["WalletPerpPortfolio"]>(
+    return this.perpRead<ExecutionComponents["schemas"]["WalletPerpPortfolio"]>(
       wallet,
-      "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-portfolio`,
       { query: { venue: opts.venue }, signal: opts.signal },
-      !this.apiKeyMode,
     );
   }
 
@@ -723,12 +731,10 @@ export class WalletClient {
     id: string,
     opts: CallOptions = {},
   ): Promise<ExecutionComponents["schemas"]["WalletPerpTransfer"]> {
-    return this.callerRequest<ExecutionComponents["schemas"]["WalletPerpTransfer"]>(
+    return this.perpRead<ExecutionComponents["schemas"]["WalletPerpTransfer"]>(
       wallet,
-      "GET",
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-transfers/${encodeURIComponent(id)}`,
       { signal: opts.signal },
-      !this.apiKeyMode,
     );
   }
 
@@ -780,6 +786,36 @@ export class WalletClient {
       if (fresh || !(e instanceof KairosError) || e.status !== 401) throw e;
       return send(await this.login(wallet, { signal }));
     }
+  }
+
+  private async perpRead<T>(wallet: string, path: string, opts: RequestOptions): Promise<T> {
+    const request: RequestOptions = { ...opts, redirect: "error" };
+    try {
+      return await this.callerRequest<T>(wallet, "GET", path, request, !this.apiKeyMode);
+    } catch (error) {
+      if (!(error instanceof KairosError) || error.status !== 503 || error.code) throw error;
+      // Wallet perp owner hints use a top-level cell_url on an uncoded 503.
+      const hint = error.body as { cell_url?: unknown; error_details?: unknown } | null;
+      const origin = hint?.cell_url;
+      if (hint?.error_details !== undefined || typeof origin !== "string" || origin === this.baseOrigin ||
+          !this.trustedCellOrigins.has(origin)) throw error;
+      return this.regionalClient(origin).callerRequest<T>(wallet, "GET", path, request, !this.apiKeyMode);
+    }
+  }
+
+  private regionalClient(origin: string): WalletClient {
+    let client = this.regionalClients.get(origin);
+    if (!client) {
+      const fetchImpl: FetchLike = this.cellOptions.fetch ?? ((url, init) => fetch(url, init));
+      client = new WalletClient({
+        ...this.cellOptions,
+        baseUrl: origin,
+        // Regional SIWE sessions are separate. Keep their login and reads on the vetted origin.
+        fetch: (url, init) => fetchImpl(url, { ...init, redirect: "error" }),
+      });
+      this.regionalClients.set(origin, client);
+    }
+    return client;
   }
 
   private usableCredentials(wallet: string): WalletCredentials | undefined {
