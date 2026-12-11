@@ -5,7 +5,8 @@
 // rides the WebSocket subprotocol (`authorization`, `Bearer_{base64url(token)}`), which is
 // what a browser can set.
 
-import type { OrderIntent, SubmitResponse } from "./types.ts";
+import { canonicalClientOrderId, isSubmitResponse, type OrderIntent, type SubmitResponse } from "./types.ts";
+import { KairosApiError, mayHaveSubmitted } from "./errors.ts";
 
 /** Minimal surface of a `WebSocket` the client uses (injectable for tests). */
 export interface WebSocketLike {
@@ -77,6 +78,10 @@ export function submitSignedOrderOneShot(
 
   return new Promise<SubmitResponse>((resolve, reject) => {
     let settled = false;
+    let sent = false;
+    const clientOrderId = canonicalClientOrderId(order.client_order_id ?? "") || undefined;
+    const transportError = (message: string) =>
+      new KairosApiError(message, undefined, undefined, { clientOrderId, outcomeUnknown: sent });
     const finish = (fn: () => void): void => {
       if (settled) return;
       settled = true;
@@ -88,28 +93,48 @@ export function submitSignedOrderOneShot(
       }
       fn();
     };
-    const timer = setTimeout(() => finish(() => reject(new Error("websocket timeout"))), timeoutMs);
+    const timer = setTimeout(() => finish(() => reject(transportError("websocket timeout"))), timeoutMs);
 
     ws.addEventListener("open", () => {
-      ws.send(
-        JSON.stringify({ type: "submit_signed_order", request_id: requestId, payload: order }),
-      );
+      if (settled || sent) return;
+      try {
+        const frame = JSON.stringify({ type: "submit_signed_order", request_id: requestId, payload: order });
+        sent = true;
+        ws.send(frame);
+      } catch {
+        finish(() => reject(transportError("websocket send failed")));
+      }
     });
     ws.addEventListener("message", (event: any) => {
-      let msg: { type?: string; request_id?: string; result?: unknown; error?: string; status?: number };
+      let msg: {
+        type?: string;
+        request_id?: string;
+        result?: unknown;
+        error?: string;
+        status?: number;
+        code?: string;
+        error_details?: { code?: string };
+      };
       try {
         const raw = typeof event.data === "string" ? event.data : String(event.data);
         msg = JSON.parse(raw);
       } catch {
         return;
       }
-      if (msg.request_id !== requestId) return;
+      if (settled || !sent || msg?.request_id !== requestId) return;
       if (msg.type === "order_response") {
-        finish(() => resolve(msg.result as SubmitResponse));
+        const result = msg.result;
+        if (isSubmitResponse(result)) finish(() => resolve(result));
+        else finish(() => reject(transportError("invalid websocket order acknowledgement")));
       } else if (msg.type === "order_error") {
-        finish(() => reject(new Error(msg.error ?? `order_error (status ${msg.status ?? "?"})`)));
+        const message = msg.error ?? `order_error (status ${msg.status ?? "?"})`;
+        finish(() => reject(new KairosApiError(message, msg.status, msg, {
+          clientOrderId,
+          outcomeUnknown: sent && mayHaveSubmitted(msg.status, msg),
+        })));
       }
     });
-    ws.addEventListener("error", () => finish(() => reject(new Error("websocket error"))));
+    ws.addEventListener("error", () => finish(() => reject(transportError("websocket error"))));
+    ws.addEventListener("close", () => finish(() => reject(transportError("websocket closed"))));
   });
 }

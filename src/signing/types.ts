@@ -3,6 +3,11 @@
 export type Side = "buy" | "sell";
 export type TimeInForce = "GTC" | "GTD" | "FOK" | "FAK" | "IOC";
 
+// Match Rust str::trim so recovery uses the key the executor stored.
+export function canonicalClientOrderId(id: string): string {
+  return id.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
 /** Signature schemes accepted on the external lane. */
 export const SIGNATURE_TYPE_EOA = 0;
 export const SIGNATURE_TYPE_POLY1271 = 3;
@@ -83,6 +88,27 @@ export interface SubmitResponse {
   order_id: string;
   exchange_order_id: string | null;
   status: string;
+}
+
+export function isSubmitResponse(value: unknown): value is SubmitResponse {
+  const response = value as Partial<SubmitResponse> | null | undefined;
+  return typeof response?.order_id === "string" && Boolean(response.order_id)
+    && typeof response.status === "string" && Boolean(response.status)
+    && (response.exchange_order_id === null || typeof response.exchange_order_id === "string");
+}
+
+/** Recovery fields from the order row returned by `GET /orders`. */
+export interface RecoveredOrder {
+  id: string;
+  client_order_id: string;
+  exchange_id: string;
+  exchange_order_id: string | null;
+  market_id: string;
+  status: string;
+  quantity: string;
+  filled_quantity: string;
+  avg_fill_price: string | null;
+  terminal_fill_verification?: { state: "pending" | "complete"; final_filled_quantity?: string };
 }
 
 export interface ProviderCapability {

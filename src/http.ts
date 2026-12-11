@@ -27,7 +27,7 @@ export class KairosError extends Error {
   }
 
   /**
-   * True when the request may still have taken effect, so an order or cancel may be live: check open orders before retrying.
+   * True when the request may have taken effect. Include terminal orders when you check what happened before retrying.
    * That is a `500`, `502`, `504` or `408` (the server stopped answering mid-request), or a body coded `ORDER_OUTCOME_UNKNOWN`,
    * `CANCEL_OUTCOME_UNKNOWN` or `PERP_OUTCOME_UNKNOWN`. A `503` is false: it means the request was refused before reaching a venue.
    */

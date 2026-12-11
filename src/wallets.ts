@@ -3,7 +3,7 @@
 // One setup, order, cancel and read cover every venue; the venue comes from the market.
 
 import { Http, KairosError, type FetchLike, type Query, type RequestOptions } from "./http.ts";
-import { isTransient, isUserRejection, marketRef, onChain, retryTransient, sendSponsored, signWith, signsOnly, sleep, type CallOptions, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsorTransaction } from "./common.ts";
+import { isTransient, isUserRejection, marketRef, onChain, raceSignal, retryTransient, sendSponsored, signWith, signsOnly, sleep, type CallOptions, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsorTransaction } from "./common.ts";
 import { FeesClient } from "./fees.ts";
 import { TradePlansClient } from "./trade-plans.ts";
 import { OnchainIntentsClient } from "./onchain-intents.ts";
@@ -382,6 +382,7 @@ export interface WalletOrder {
   status: OrderStatus;
   venueOrderId?: string | null;
   clientOrderId?: string | null;
+  terminalFillVerification?: ExecutionComponents["schemas"]["TerminalFillVerification"];
   createdAt: string;
   updatedAt?: string;
   [key: string]: unknown;
@@ -440,12 +441,12 @@ export interface WalletCredentials {
   expiresAt: string;
 }
 
-/** Thrown when an action ends in `failed`. Start a new action to retry. */
+/** A failed action or an action whose last known state needs reconciliation. */
 export class ActionFailedError extends Error {
   readonly step: Step;
 
-  constructor(step: Step) {
-    super(step.error ?? `${step.type} failed`);
+  constructor(step: Step, options?: ErrorOptions) {
+    super(step.error ?? `${step.type} failed`, options);
     this.name = "ActionFailedError";
     this.step = step;
   }
@@ -455,7 +456,7 @@ export class ActionFailedError extends Error {
     return this.step.errorCode;
   }
 
-  /** True when the order or cancel may still have happened: check `orders(wallet, { open: true })` before retrying. */
+  /** Check `getAction(step.id)` or reconcile against wallet orders before retrying. */
   get outcomeUnknown(): boolean {
     return this.step.errorCode === "ORDER_OUTCOME_UNKNOWN" || this.step.errorCode === "CANCEL_OUTCOME_UNKNOWN";
   }
@@ -639,6 +640,7 @@ export class WalletClient {
 
   /** Price a Polymarket combo with a live maker quote. Nothing is signed. */
   comboQuote(wallet: string, combo: Omit<ComboInput, "maxPrice" | "minProceeds">, opts: CallOptions = {}): Promise<ComboResult> {
+    rejectSnakeCaseActionFields(combo);
     return this.run<ComboResult>(wallet, { type: "comboQuote", legs: combo.legs, side: combo.side, amount: String(combo.amount) }, opts);
   }
 
@@ -647,6 +649,7 @@ export class WalletClient {
    * quote under the same limits and a new prompt, up to 3 times, before `SIGNATURE_EXPIRED`.
    */
   combo(wallet: string, combo: ComboInput, opts: CallOptions = {}): Promise<ComboResult> {
+    rejectSnakeCaseActionFields(combo);
     const action: Extract<Action, { type: "combo" }> = { type: "combo", legs: combo.legs, side: combo.side, amount: String(combo.amount) };
     if (combo.maxPrice !== undefined) action.maxPrice = String(combo.maxPrice);
     if (combo.minProceeds !== undefined) action.minProceeds = String(combo.minProceeds);
@@ -683,6 +686,23 @@ export class WalletClient {
   ordersPage(wallet: string, opts: OrdersQuery = {}): Promise<OrdersPage> {
     const query: Query = { open: opts.open ? "true" : undefined, limit: opts.limit, venue: opts.venue };
     return this.callerRequest<OrdersPage>(wallet, "GET", `/v3/wallets/${wallet}/orders`, { query, signal: opts.signal }, true);
+  }
+
+  /** Recover a recorded order, including terminal orders. Null means it is not visible yet. */
+  async orderByClientId(wallet: string, venue: Venue, clientOrderId: string, opts: CallOptions = {}): Promise<WalletOrder | null> {
+    const id = clientOrderId.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+    // An authorized API key can recover an order without starting a wallet login.
+    const response = await this.callerRequest<{ order: WalletOrder | null }>(
+      wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/orders/by-client`,
+      { query: { venue, clientOrderId: id }, signal: opts.signal }, !this.apiKeyMode,
+    );
+    if (response?.order === null) return null;
+    const order = response?.order;
+    if (!order || order.clientOrderId !== id || order.venue !== venue ||
+      typeof order.orderId !== "string" || !order.orderId || typeof order.status !== "string" || !order.status) {
+      throw new TypeError("The order lookup did not return the requested order");
+    }
+    return order;
   }
 
   /** The wallet's positions on every venue (or one). Logs in first if there is no usable token. */
@@ -828,6 +848,7 @@ export class WalletClient {
   }
 
   startAction<R = unknown>(wallet: string, action: Action, opts: CallOptions = {}): Promise<Step<R>> {
+    rejectSnakeCaseActionFields(action);
     return this.http.post("/v3/actions", { wallet, action }, undefined, this.signalFor(opts));
   }
 
@@ -852,8 +873,20 @@ export class WalletClient {
   async resumeAction<R = unknown>(initial: Step<R>, opts: RunActionOptions = {}): Promise<R> {
     const signal = this.signalFor(opts);
     const deadline = Date.now() + this.timeoutMs;
-    const read = (id: string) => retryTransient(() => this.getAction<R>(id, { signal }), deadline, this.pollIntervalMs, signal);
     let step = initial;
+    const read = async () => {
+      const current = step;
+      try {
+        const reply = await beforeActionDeadline(current, deadline, signal, (requestSignal) =>
+          retryTransient(() => this.getAction<R>(current.id, { signal: requestSignal }), deadline, this.pollIntervalMs, requestSignal));
+        return checkedActionReply(current, reply);
+      } catch (cause) {
+        signal?.throwIfAborted();
+        const code = unknownOutcomeCode(current);
+        if (!code || cause instanceof ActionFailedError) throw cause;
+        throw new ActionFailedError({ ...current, error: "could not read the action while reconciling", errorCode: code }, { cause });
+      }
+    };
     const routed = initial.type === "routed_order";
     let plan = initial.route && JSON.stringify(initial.route);
     let approved = false;
@@ -893,24 +926,35 @@ export class WalletClient {
               : await onChain(this.provider, open.chainId, () => this.answer(open, signal), signal, { signatureOnly: signsOnly(open.request!.method) });
           }
           try {
-            step = await this.answerAction<R>(step.id, answer, { signal });
+            const id = step.id;
+            const reply = await beforeActionDeadline(step, deadline, signal, (requestSignal) =>
+              this.answerAction<R>(id, answer, { signal: requestSignal }));
+            step = checkedActionReply(step, reply);
             busy = 0;
           } catch (e) {
             // Another request holds the action, or the answer may have landed unseen: read it and carry on from where it is.
-            if (!(isBusy(e) || isTransient(e)) || ++busy > MAX_BUSY_RETRIES) throw e;
+            const answerUnknown = e instanceof TypeError || (e instanceof KairosError && e.outcomeUnknown);
+            if (!(isBusy(e) || isTransient(e) || answerUnknown)) throw e;
             signal?.throwIfAborted();
+            if (++busy > MAX_BUSY_RETRIES) {
+              const code = answerUnknown && unknownOutcomeCode(step);
+              if (code) {
+                throw new ActionFailedError({ ...step, error: "could not confirm the action after sending its answer", errorCode: code }, { cause: e });
+              }
+              throw e;
+            }
             retry = { request: key, answer };
-            await sleep(Math.min(this.pollIntervalMs, 1000), signal);
-            step = await read(step.id);
+            await sleep(Math.max(0, Math.min(this.pollIntervalMs, 1000, deadline - Date.now())), signal);
+            step = await read();
           }
           break;
         }
         case "working": {
           const now = Date.now();
-          if (now > deadline) throw new ActionFailedError({ ...step, error: "timed out waiting for the action", errorCode: timeoutCode(step) });
+          if (now >= deadline) throw actionTimeout(step);
           const wait = step.holdUntilMs && step.holdUntilMs > now ? Math.max(MIN_HOLD_WAIT_MS, step.holdUntilMs - now) : this.pollIntervalMs;
-          await sleep(Math.min(wait, Math.max(0, deadline - now) + 1), signal);
-          step = await read(step.id);
+          await sleep(Math.min(wait, deadline - now), signal);
+          step = await read();
           break;
         }
         default:
@@ -960,6 +1004,19 @@ function actionPath(id: string): string {
   return `/v3/actions/${encodeURIComponent(id)}`;
 }
 
+const SNAKE_CASE_ACTION_FIELDS = [
+  "client_order_id", "time_in_force", "post_only", "expires_at", "order_ids", "venue_order_ids",
+  "max_price", "min_proceeds", "slippage_cents", "market_id", "order_type",
+];
+
+function rejectSnakeCaseActionFields(input: object): void {
+  for (const field of SNAKE_CASE_ACTION_FIELDS) {
+    if (Object.hasOwn(input, field)) {
+      throw new TypeError(`Unsupported wallet action field ${field}. Use the action's camelCase schema.`);
+    }
+  }
+}
+
 function routedAction(order: RoutedOrderInput): Extract<Action, { type: "routedOrder" }> {
   const { market, size, maxPrice, ...rest } = order;
   const limit = maxPrice === undefined ? {} : { maxPrice: String(maxPrice) };
@@ -971,10 +1028,40 @@ function isBusy(e: unknown): boolean {
 }
 
 // A working order or cancel may still land after the client stops waiting.
-function timeoutCode(step: Step): ActionErrorCode | undefined {
+function unknownOutcomeCode(step: Step): ActionErrorCode | undefined {
   if (step.type === "order" || step.type === "routed_order" || step.type === "combo") return "ORDER_OUTCOME_UNKNOWN";
   if (step.type === "cancel") return "CANCEL_OUTCOME_UNKNOWN";
-  return step.errorCode;
+  return undefined;
+}
+
+function checkedActionReply<R>(current: Step<R>, reply: Step<R>): Step<R> {
+  if (!["needs_signature", "working", "done", "failed"].includes(reply?.status)) {
+    throw new TypeError("invalid action acknowledgement");
+  }
+  if (unknownOutcomeCode(current) && (reply.id !== current.id || reply.type !== current.type)) {
+    throw new TypeError("action acknowledgement changed identity");
+  }
+  return reply;
+}
+
+function actionTimeout(step: Step): ActionFailedError {
+  return new ActionFailedError({ ...step, error: "timed out waiting for the action", errorCode: unknownOutcomeCode(step) ?? step.errorCode });
+}
+
+async function beforeActionDeadline<T>(step: Step, deadline: number, signal: AbortSignal | undefined, send: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  signal?.throwIfAborted();
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw actionTimeout(step);
+  const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  signal?.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => controller.abort(actionTimeout(step)), remaining);
+  try {
+    return await raceSignal(send(controller.signal), controller.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
+  }
 }
 
 /**

@@ -7,6 +7,96 @@ import { SIG, TOKEN, WALLET, fakeFetch, fakeWallet, loginRoutes, step, type Call
 const KEY = { clientId: "cid", apiKey: "key", apiSecret: "secret" };
 const signRequest = { method: "eth_signTypedData_v4", params: [WALLET, "{}"] };
 
+test("a lost order answer can be recovered as a fill without sending another order", async () => {
+  const id = "original+/ & event";
+  const found = { orderId: "saved-order", venue: "polymarket", clientOrderId: id, status: "filled" };
+  const { impl, calls } = fakeFetch([
+    (call) => call.method === "POST" && call.path === "/v3/actions"
+      ? [200, step({ status: "needs_signature", request: signRequest })] : undefined,
+    (call) => call.method === "POST" && call.path === "/v3/actions/a1"
+      ? [502, "lost response", "text"] : undefined,
+    (call) => call.method === "GET" && call.path === "/v3/actions/a1"
+      ? [200, step({ status: "failed", errorCode: "ORDER_OUTCOME_UNKNOWN" })] : undefined,
+    (call) => call.method === "GET" && call.path.endsWith("/orders/by-client") ? [200, { order: found }] : undefined,
+  ]);
+  const wallet = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: wallet.provider, fetch: impl, pollIntervalMs: 1 });
+  client.useCredentials(WALLET, TOKEN);
+  await assert.rejects(
+    client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.5", size: "1", clientOrderId: id }),
+    (error) => error instanceof ActionFailedError && error.outcomeUnknown,
+  );
+  assert.deepEqual(await client.orderByClientId(WALLET, "polymarket", ` \u0085${id}\t`), found);
+  assert.deepEqual(calls.map(({ method }) => method), ["POST", "POST", "GET", "GET"]);
+  assert.equal(calls[3].headers.authorization, `SIWE ${TOKEN.token}`);
+  assert.equal(new URL(calls[3].url).searchParams.get("clientOrderId"), id);
+  assert.deepEqual(wallet.methods(), ["eth_signTypedData_v4"]);
+});
+
+test("order recovery preserves absence and an unavailable venue as different outcomes", async () => {
+  let checks = 0;
+  const { impl, calls } = fakeFetch([() => ++checks === 1 ? [200, { order: null }] : [503, { error: "venue unavailable" }]]);
+  const client = new WalletClient({ baseUrl: "https://exec.test", apiKey: KEY, provider: fakeWallet().provider, fetch: impl });
+  assert.equal(await client.orderByClientId(WALLET, "polymarket", "original"), null);
+  await assert.rejects(client.orderByClientId(WALLET, "polymarket", "original"), (error) => error instanceof KairosError && error.status === 503);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "GET"]);
+});
+
+test("API-key recovery only reuses SIWE when the caller supplied it", async () => {
+  const { impl, calls } = fakeFetch([({ headers }) => headers.authorization
+    ? [200, { order: null }]
+    : [401, { error: "wallet proof required" }]]);
+  const wallet = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", apiKey: KEY, provider: wallet.provider, fetch: impl });
+  await assert.rejects(client.orderByClientId(WALLET, "polymarket", "original"), (error) => error instanceof KairosError && error.status === 401);
+  assert.equal(calls[0].headers.authorization, undefined);
+  client.useCredentials(WALLET, TOKEN);
+  assert.equal(await client.orderByClientId(WALLET, "polymarket", "original"), null);
+  assert.equal(calls[1].headers.authorization, `SIWE ${TOKEN.token}`);
+  assert.deepEqual(calls.map(({ method }) => method), ["GET", "GET"]);
+  assert.deepEqual(wallet.methods(), []);
+});
+
+test("order recovery rejects a malformed or mismatched acknowledgement", async () => {
+  const found = { orderId: "saved-order", venue: "polymarket", clientOrderId: "original", status: "filled" };
+  const answers = [{}, { ...found, status: undefined }, { ...found, venue: "predictfun" }, { ...found, clientOrderId: "other" }];
+  const { impl } = fakeFetch([() => [200, { order: answers.shift() }]]);
+  const client = new WalletClient({ baseUrl: "https://exec.test", apiKey: KEY, provider: fakeWallet().provider, fetch: impl });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await assert.rejects(client.orderByClientId(WALLET, "polymarket", "original"), TypeError);
+  }
+});
+
+test("V3 order fields with snake-case spellings fail before sending or signing", async () => {
+  const { impl, calls } = fakeFetch([]);
+  const wallet = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: wallet.provider, fetch: impl });
+  const order = { market: "m", outcome: "Yes", side: "buy" as const, price: "0.5", size: "1" };
+  for (const field of ["time_in_force", "post_only", "client_order_id", "expires_at"]) {
+    await assert.rejects(client.order(WALLET, { ...order, [field]: true }), new RegExp(field));
+  }
+  assert.equal(calls.length, 0);
+  assert.deepEqual(wallet.methods(), []);
+});
+
+test("routed orders, combos and raw cancels reject snake-case fields before sending or signing", async () => {
+  const { impl, calls } = fakeFetch([]);
+  const wallet = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: wallet.provider, fetch: impl });
+  const routed = { market: "polymarket:m", outcome: "Yes", size: "10", client_order_id: "original" };
+  await assert.rejects(client.routedOrder(WALLET, routed), /client_order_id/);
+  assert.throws(() => client.prepareRoutedOrder(WALLET, routed), /client_order_id/);
+  const combo = { legs: ["1", "2"], side: "sell" as const, amount: "10", min_proceeds: "5" };
+  assert.throws(() => client.combo(WALLET, combo), /min_proceeds/);
+  const quote = { legs: ["1", "2"], side: "buy" as const, amount: "10", max_price: "0.4" };
+  assert.throws(() => client.comboQuote(WALLET, quote), /max_price/);
+  assert.throws(() => client.startAction(WALLET, { type: "combo", ...quote }), /max_price/);
+  const cancel = { type: "cancel" as const, all: true as const, venue_order_ids: ["target"] };
+  assert.throws(() => client.startAction(WALLET, cancel), /venue_order_ids/);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(wallet.methods(), []);
+});
+
 test("api key: sends the key triple instead of a partner id, keeps the version header", async () => {
   const { impl, calls } = fakeFetch([() => [200, { wallet: WALLET, ready: true, next: null }]]);
   const client = new WalletClient({ baseUrl: "https://exec.test", apiKey: KEY, provider: fakeWallet().provider, fetch: impl });
@@ -104,6 +194,23 @@ test("busy: gives up after a bounded number of retries", async () => {
   ]);
   const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: fakeWallet().provider, fetch: impl, pollIntervalMs: 1 });
   await assert.rejects(client.cancel(WALLET, ["o1"]), (e: unknown) => e instanceof KairosError && e.status === 409);
+});
+
+test("lost answers remain outcome-unknown after reconciliation retries are exhausted", async () => {
+  const open = step({ status: "needs_signature", request: signRequest });
+  const { impl, calls } = fakeFetch([
+    (call) => call.path === "/v3/actions" || call.method === "GET" ? [200, open] : undefined,
+    () => [502, "lost response", "text"],
+  ]);
+  const wallet = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: wallet.provider, fetch: impl, pollIntervalMs: 1 });
+  await assert.rejects(
+    client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.5", size: "1", clientOrderId: "original" }),
+    (error) => error instanceof ActionFailedError && error.outcomeUnknown && error.step.id === "a1" &&
+      error.cause instanceof KairosError && error.cause.status === 502,
+  );
+  assert.deepEqual(wallet.methods(), ["eth_signTypedData_v4"]);
+  assert.equal(calls.filter(({ path }) => path === "/v3/actions").length, 1);
 });
 
 test("ActionFailedError: errorCode, and outcomeUnknown only for the unknown-outcome codes", async () => {
@@ -243,7 +350,7 @@ function chainWallet() {
 test("concurrency: two actions on one provider never sign between another's chain switch and signature", async () => {
   const actionOn = (id: string, chainId: string) => [
     (c: Call) => (c.method === "POST" && c.path === "/v3/actions" && (c.body as { action: { orderIds?: string[] } }).action.orderIds?.[0] === id ? [200, step({ id, type: "cancel", status: "needs_signature", chainId, request: { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify({ want: chainId })] } })] : undefined),
-    (c: Call) => (c.method === "POST" && c.path === `/v3/actions/${id}` ? [200, step({ id, status: "done", result: { cancelled: [id], failed: [] } })] : undefined),
+    (c: Call) => (c.method === "POST" && c.path === `/v3/actions/${id}` ? [200, step({ id, type: "cancel", status: "done", result: { cancelled: [id], failed: [] } })] : undefined),
   ];
   const { impl } = fakeFetch([...actionOn("a", "0x89"), ...actionOn("b", "0x38")] as never);
   const { provider, signedOn } = chainWallet();
@@ -287,7 +394,7 @@ test("abort: a call queued behind another wallet prompt never prompts once abort
   };
   const { impl } = fakeFetch([
     (c) => (c.method === "POST" && c.path === "/v3/actions" ? [200, step({ id: (c.body as { action: { orderIds: string[] } }).action.orderIds[0], status: "needs_signature", request: { method: "eth_signTypedData_v4", params: [WALLET, (c.body as { action: { orderIds: string[] } }).action.orderIds[0]] } })] : undefined),
-    (c) => (c.method === "POST" ? [200, step({ status: "done", result: { cancelled: [], failed: [] } })] : undefined),
+    (c) => (c.method === "POST" ? [200, step({ id: c.path.split("/").at(-1), status: "done", result: { cancelled: [], failed: [] } })] : undefined),
   ]);
   const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider, fetch: impl });
   const first = client.cancel(WALLET, ["first"]);

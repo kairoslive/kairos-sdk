@@ -30,4 +30,4 @@ try {
 - **Reads (`GET`)**: Safe to retry on `429` and `5xx`. When the server sends a retry delay, `KairosError.retryAfterSeconds` tells you how long to wait. SDK workflows with built-in retries also honor it.
 - **Writes (`POST`/`DELETE`)**:
   - If `err.outcomeUnknown === false` (e.g. `400`, `403`, `409`, `422`), the write did **not** execute. Fix the input before retrying.
-  - If `err.outcomeUnknown === true` (e.g. `502`/`503`/`504` or network drop), the write **may have executed**. Look up the order by `clientOrderId` (`perps.order` or `wallet.orders`) before placing again.
+  - If `err.outcomeUnknown === true` (e.g. `502`/`503`/`504` or network drop), the write **may have executed**. Look up the order by `clientOrderId` (`perps.order` or `wallet.orderByClientId`) before placing again. See [order recovery](v3-partner-guide.md#recover-a-single-venue-order) for wallet and external signing.

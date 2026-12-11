@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 
 import {
   KairosExternalSigningClient,
@@ -7,6 +9,7 @@ import {
   siweExpiresAtMs,
   siweNeedsRefresh,
 } from "../src/signing/client.ts";
+import { KairosApiError } from "../src/signing/errors.ts";
 
 test("client sends the expected request shape and auth headers", async () => {
   const calls: Array<{ url: string; init: any }> = [];
@@ -151,4 +154,91 @@ test("revokeWallet posts to the revoke route and there is no API-key link route"
   assert.deepEqual(JSON.parse(calls[0]!.init.body), { address: "0xabc", provider: "polymarket" });
   const methods = Object.getOwnPropertyNames(KairosExternalSigningClient.prototype);
   assert.ok(!methods.some((m) => /register|walletChallenge/i.test(m)), methods.join(","));
+});
+
+test("a refusal carries the status and the code", async () => {
+  const body = {
+    code: "POLYMARKET_V2_TRADING_DISABLED",
+    error: "Polymarket V2 trading is temporarily disabled",
+    error_details: { code: "POLYMARKET_V2_TRADING_DISABLED" },
+  };
+  const fakeFetch = async () => new Response(JSON.stringify(body), { status: 409 });
+  const client = new KairosExternalSigningClient({
+    baseUrl: "https://cell.example",
+    fetchImpl: fakeFetch as unknown as typeof fetch,
+  });
+  await assert.rejects(
+    () => client.providers(),
+    (err: unknown) =>
+      err instanceof KairosApiError &&
+      err.status === 409 &&
+      err.code === "POLYMARKET_V2_TRADING_DISABLED" &&
+      /temporarily disabled/.test(err.message),
+  );
+});
+
+test("a lost REST acknowledgement can be recovered without submitting again", async (t) => {
+  const clientOrderId = "\uFEFFdesk+one/42?";
+  const order = { id: "order-1", exchange_id: "polymarket", client_order_id: clientOrderId, status: "filled" };
+  const calls: Array<{ method?: string; path: string }> = [];
+  let recorded = false;
+  const server = createServer((request, response) => {
+    const url = new URL(request.url!, "http://localhost");
+    calls.push({ method: request.method, path: url.pathname });
+    if (request.method === "POST" && url.pathname === "/v2/orders/submit") {
+      request.resume();
+      request.on("end", () => {
+        recorded = true;
+        request.socket.destroy();
+      });
+    } else {
+      const matched = recorded && url.pathname === "/orders"
+        && url.searchParams.get("exchange_id") === "polymarket"
+        && url.searchParams.get("client_order_id") === clientOrderId;
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify(matched ? [order] : []));
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const client = new KairosExternalSigningClient({ baseUrl: `http://127.0.0.1:${address.port}` });
+  const suppliedId = `\u0085${clientOrderId}\u0085`;
+  await assert.rejects(client.submit("payload-1", "0xfixture", { clientOrderId: suppliedId }), (error: unknown) =>
+    error instanceof KairosApiError && error.outcomeUnknown
+    && error.clientOrderId === clientOrderId && error.payloadId === "payload-1");
+  assert.deepEqual(await client.getOrderByClientId("polymarket", suppliedId), order);
+  assert.equal(await client.getOrderByClientId("polymarket", "not-observed-yet"), null);
+  assert.deepEqual(calls, [
+    { method: "POST", path: "/v2/orders/submit" },
+    { method: "GET", path: "/orders" },
+    { method: "GET", path: "/orders" },
+  ]);
+});
+
+test("submit preserves gateway status and separates a definitive rejection from an unknown outcome", async () => {
+  const responses = [
+    new Response("<html>bad gateway</html>", { status: 502 }),
+    Response.json({ error: "venue refused", rejected: true }, { status: 502 }),
+    Response.json({ error: "trading disabled", code: "POLYMARKET_V2_TRADING_DISABLED" }, { status: 409 }),
+    new Response("", { status: 202 }),
+  ];
+  const client = new KairosExternalSigningClient({ baseUrl: "https://cell.example", fetchImpl: async () => responses.shift()! });
+  for (const [status, unknown, code] of [
+    [502, true, undefined],
+    [502, false, undefined],
+    [409, false, "POLYMARKET_V2_TRADING_DISABLED"],
+    [202, true, undefined],
+  ] as const) {
+    await assert.rejects(client.submit("payload", "0xfixture"), (error: unknown) =>
+      error instanceof KairosApiError && error.status === status && error.outcomeUnknown === unknown && error.code === code);
+  }
+});
+
+test("lookup rejects a response for a different order ID", async () => {
+  const fetchImpl = async () => Response.json([{ id: "order", exchange_id: "polymarket", client_order_id: "different" }]);
+  const client = new KairosExternalSigningClient({ baseUrl: "https://cell.example", fetchImpl });
+  await assert.rejects(client.getOrderByClientId("polymarket", "expected"), /different identity/);
 });

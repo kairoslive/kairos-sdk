@@ -105,6 +105,62 @@ test("HTTP errors surface as KairosError; 5xx flags an unknown outcome", async (
   await assert.rejects(client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.1", size: "5" }), (e: unknown) => e instanceof KairosError && e.outcomeUnknown);
 });
 
+test("a stalled action poll preserves the last order state at the deadline", { timeout: 2000 }, async () => {
+  const step = { id: "order-action", type: "order", status: "working" } as const;
+  let pollSignal: AbortSignal | null | undefined;
+  const fetch = async (_url: string, init?: RequestInit) => {
+    if (init?.method === "POST") return Response.json(step);
+    pollSignal = init?.signal;
+    return new Promise<Response>(() => {});
+  };
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: fakeWallet().provider, fetch, timeoutMs: 150, pollIntervalMs: 1 });
+  await assert.rejects(client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.1", size: "5" }), (e: unknown) =>
+    e instanceof ActionFailedError && e.outcomeUnknown && e.step.id === step.id && e.step.status === "working");
+  assert.equal(pollSignal?.aborted, true);
+});
+
+test("a 500 after answering a signature reads the original action", async () => {
+  const { impl, calls } = fakeFetch([
+    (c) => c.url.endsWith("/v3/actions") ? [200, { id: "a1", type: "order", status: "needs_signature", request: signRequest }] : undefined,
+    (c) => c.method === "POST" ? [500, { error: "reply lost" }] : undefined,
+    () => [200, { id: "a1", type: "order", status: "done", result: { orderId: "o1", status: "filled" } }],
+  ]);
+  const { provider, requests } = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider, fetch: impl, pollIntervalMs: 1 });
+  const result = await client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.1", size: "5" });
+  assert.equal(result.orderId, "o1");
+  assert.equal(requests.length, 1);
+  assert.deepEqual(calls.map(({ method }) => method), ["POST", "POST", "GET"]);
+});
+
+test("an unavailable recovery read retains an unknown order outcome", async () => {
+  const { impl, calls } = fakeFetch([
+    (c) => c.url.endsWith("/v3/actions") ? [200, { id: "a1", type: "order", status: "needs_signature", request: signRequest }] : undefined,
+    (c) => c.method === "POST" ? [500, { error: "reply lost" }] : undefined,
+    () => [404, { error: "unknown or expired action" }],
+  ]);
+  const { provider, requests } = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider, fetch: impl, pollIntervalMs: 1 });
+  await assert.rejects(client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.1", size: "5" }), (e: unknown) =>
+    e instanceof ActionFailedError && e.outcomeUnknown && e.step.id === "a1" && e.cause instanceof KairosError && e.cause.status === 404);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(calls.map(({ method }) => method), ["POST", "POST", "GET"]);
+});
+
+test("an acknowledgement for another action is ignored and the original action is read", async () => {
+  const { impl, calls } = fakeFetch([
+    (c) => c.url.endsWith("/v3/actions") ? [200, { id: "a1", type: "order", status: "needs_signature", request: signRequest }] : undefined,
+    (c) => c.method === "POST" ? [200, { id: "a2", type: "order", status: "done", result: { orderId: "wrong" } }] : undefined,
+    () => [200, { id: "a1", type: "order", status: "done", result: { orderId: "o1" } }],
+  ]);
+  const { provider, requests } = fakeWallet();
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider, fetch: impl, pollIntervalMs: 1 });
+  const result = await client.order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.1", size: "5" });
+  assert.equal(result.orderId, "o1");
+  assert.equal(requests.length, 1);
+  assert.deepEqual(calls.map(({ method }) => method), ["POST", "POST", "GET"]);
+});
+
 const TOKEN = { token: "tok1", expiresAt: "2999-01-01T00:00:00Z" };
 const loginRequest = { method: "personal_sign", params: ["0x6869", WALLET] };
 /** The login action: one personal_sign step, then the token. */

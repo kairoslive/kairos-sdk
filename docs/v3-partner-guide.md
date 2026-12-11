@@ -27,6 +27,19 @@ const sdk = createKairos({
    - `sdk.wallet.cancel(wallet, [orderId])` cancels one or more open orders.
 5. **Low-level action control**: `startAction`, `getAction`, `answerAction`, and `resumeAction` let you inspect or pause between signing steps.
 
+## Recover a single-venue order
+
+Store the venue, order terms and `clientOrderId` before placing the order. If the response is lost or the outcome is unknown, read the existing action when you have its ID, then look up the order using the original venue and client order ID.
+
+```ts
+const order = await sdk.wallet.orderByClientId(wallet, "polymarket", storedClientOrderId);
+// Inspect order.status and order.terminalFillVerification when an order is returned.
+```
+
+A `null` result or an unavailable venue leaves the outcome unresolved. Retry the lookup and preserve the original ID and order terms if you retry placement. For a routed order, read the action and reconcile each leg using its own ID.
+
+For external signing, pass the same ID as `client_order_id` when creating the intent and as `clientOrderId` when submitting it. If submission is uncertain, call `client.getOrderByClientId("polymarket", clientOrderId)` with `trade:read`. It includes terminal orders.
+
 ## Handling an unavailable balance
 
 If `status.balanceUnavailable` is true, check `status.venues` for the affected venue and retry the status read before prompting for a deposit there. For example, use `sdk.wallet.status(wallet, { venue: "polymarket" })` to retry only Polymarket. A venue with a confirmed zero balance can still report its own `next: "fund"`.

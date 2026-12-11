@@ -42,6 +42,7 @@ export {
   type IntentRequest,
   type IntentResponse,
   type SubmitResponse,
+  type RecoveredOrder,
   type UnsignedPayload,
   type ProviderCapability,
   type SiweChallengeResponse,
@@ -56,7 +57,10 @@ export {
   siweNeedsRefresh,
   type ClientOptions,
   type KairosAuth,
+  type SubmitOptions,
 } from "./client.ts";
+
+export { KairosApiError } from "./errors.ts";
 
 export {
   submitSignedOrderOneShot,

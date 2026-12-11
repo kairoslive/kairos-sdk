@@ -7,11 +7,14 @@ import type {
   IntentRequest,
   IntentResponse,
   ProviderCapability,
+  RecoveredOrder,
   SiweChallengeResponse,
   SiweCredential,
   SubmitResponse,
   WalletRevokeResponse,
 } from "./types.ts";
+import { canonicalClientOrderId, isSubmitResponse } from "./types.ts";
+import { KairosApiError, mayHaveSubmitted, type KairosOrderErrorContext } from "./errors.ts";
 
 export interface KairosAuth {
   /** Session JWT, sent as `Authorization: Bearer`. */
@@ -26,6 +29,17 @@ export interface ClientOptions {
   auth?: KairosAuth;
   /** Injectable for tests. Defaults to global `fetch`. */
   fetchImpl?: typeof fetch;
+}
+
+export interface SubmitOptions {
+  /** The ID sent with `createIntent`. Retained on failures for order recovery. */
+  clientOrderId?: string;
+  signal?: AbortSignal;
+}
+
+interface RequestOptions {
+  signal?: AbortSignal;
+  order?: KairosOrderErrorContext;
 }
 
 export class KairosExternalSigningClient {
@@ -50,17 +64,43 @@ export class KairosExternalSigningClient {
     return h;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+  private async request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
+    options.signal?.throwIfAborted();
+    const init: RequestInit = {
       method,
       headers: this.headers(),
       body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    const text = await res.text();
-    const json = text ? JSON.parse(text) : {};
+      signal: options.signal,
+    };
+    let res: Response | undefined;
+    let text: string;
+    try {
+      res = await this.fetchImpl(`${this.baseUrl}${path}`, init);
+      text = await res.text();
+    } catch (cause) {
+      if (!options.order) throw cause;
+      throw new KairosApiError("No complete order acknowledgement", res?.status, undefined, {
+        ...options.order,
+        outcomeUnknown: res?.ok === true || mayHaveSubmitted(res?.status),
+      });
+    }
+    let json: unknown = {};
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch (cause) {
+        if (res.ok && !options.order) throw cause;
+        json = text;
+      }
+    }
     if (!res.ok) {
-      const message = (json && (json.error as string)) || `HTTP ${res.status}`;
-      throw new Error(message);
+      const error = json as { error?: unknown } | null;
+      const message = typeof error?.error === "string" ? error.error : `HTTP ${res.status}`;
+      const outcomeUnknown = options.order !== undefined && mayHaveSubmitted(res.status, json);
+      throw new KairosApiError(message, res.status, json, { ...options.order, outcomeUnknown });
+    }
+    if (options.order && !isSubmitResponse(json)) {
+      throw new KairosApiError("Invalid order acknowledgement", res.status, json, { ...options.order, outcomeUnknown: true });
     }
     return json as T;
   }
@@ -76,11 +116,27 @@ export class KairosExternalSigningClient {
   }
 
   /** `POST /v2/orders/submit` */
-  submit(payloadId: string, signatureHex: string): Promise<SubmitResponse> {
+  submit(payloadId: string, signatureHex: string, options: SubmitOptions = {}): Promise<SubmitResponse> {
+    const order = { payloadId, clientOrderId: canonicalClientOrderId(options.clientOrderId ?? "") || undefined };
     return this.request<SubmitResponse>("POST", "/v2/orders/submit", {
       payload_id: payloadId,
       signature_hex: signatureHex,
-    });
+    }, { signal: options.signal, order });
+  }
+
+  /** Exact lookup across central and regional stores. A null result may precede order visibility. */
+  async getOrderByClientId(exchangeId: string, clientOrderId: string, options: { signal?: AbortSignal } = {}): Promise<RecoveredOrder | null> {
+    const id = canonicalClientOrderId(clientOrderId);
+    if (!exchangeId.trim() || !id) throw new TypeError("exchangeId and clientOrderId are required");
+    const query = new URLSearchParams({ exchange_id: exchangeId, client_order_id: id });
+    const rows = await this.request<RecoveredOrder[]>("GET", `/orders?${query}`, undefined, options);
+    if (!Array.isArray(rows) || rows.length > 1) throw new KairosApiError("Invalid order lookup response", 200, rows);
+    if (!rows.length) return null;
+    const row = rows[0];
+    if (row?.exchange_id !== exchangeId || row.client_order_id !== id || typeof row.id !== "string" || !row.id) {
+      throw new KairosApiError("Order lookup returned a different identity", 200, rows);
+    }
+    return row;
   }
 
   /** `POST /v2/orders/submit-batch` */
