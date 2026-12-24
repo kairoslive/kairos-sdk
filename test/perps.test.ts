@@ -341,17 +341,124 @@ test("newClientOrderId is 32 lowercase hex and unique", () => {
   assert.notEqual(a, newClientOrderId());
 });
 
-test("hosts default to staging; production and explicit URLs override", async () => {
+test("hosts default to production; staging and explicit URLs override", async () => {
   const seen: string[] = [];
   const fetchImpl = async (url: string) => { seen.push(url); return new Response("[]", { status: 200 }); };
   await new PerpsClient({ auth: { apiKey: KEY }, fetch: fetchImpl }).positions();
-  await new PerpsClient({ environment: "production", auth: { apiKey: KEY }, fetch: fetchImpl }).positions();
-  await new PerpsClient({ environment: "production", executionUrl: "https://own.test/", auth: { apiKey: KEY }, fetch: fetchImpl }).positions();
+  await new PerpsClient({ environment: "staging", auth: { apiKey: KEY }, fetch: fetchImpl }).positions();
+  await new PerpsClient({ environment: "staging", executionUrl: "https://own.test/", auth: { apiKey: KEY }, fetch: fetchImpl }).positions();
   await createKairos({ perps: { auth: { apiKey: KEY } }, fetch: fetchImpl }).perps.markets.venues();
   assert.deepEqual(seen, [
-    `${PERPS_HOSTS.staging.executionUrl}/perps/positions`,
     `${PERPS_HOSTS.production.executionUrl}/perps/positions`,
+    `${PERPS_HOSTS.staging.executionUrl}/perps/positions`,
     "https://own.test/perps/positions",
-    `${PERPS_HOSTS.staging.dataUrl}/perpetuals/venues`,
+    `${PERPS_HOSTS.production.dataUrl}/perpetuals/venues`,
   ]);
+});
+
+test("market data: instrumentMatches reads /perpetuals/instrument-matches without auth and surfaces errors", async () => {
+  const match = {
+    base_asset_id: "BTC",
+    multiple_listings_on_venue: false,
+    instruments: [{
+      instrument_id: "hl-mainnet-btc-usdt",
+      venue: "hyperliquid",
+      venue_instrument_id: "BTC",
+      execution_venue: "hyperliquid_perps",
+      execution_instrument_id: "BTC",
+      display_symbol: "BTC-PERP",
+      base_asset_id: "BTC",
+      quote_asset_id: "USD",
+      collateral_asset_id: "USDC",
+      settlement_asset_id: "USDC",
+      native_quantity_unit: "base_asset",
+      contract_multiplier: null,
+      price_increment: "1",
+      size_increment: "0.00001",
+      max_leverage: "40",
+      isolated_only: false,
+      status: "active",
+      environment: "mainnet",
+      integration_id: "hyperliquid",
+      metadata: { kind: "hyperliquid", dex: null, listing_namespace: "validator_main_dex", margin_table_id: 0, venue_margin_mode: null },
+    }],
+  };
+  let n = 0;
+  const { perps, calls } = client(() => (++n === 1 ? [200, [match]] : [502, { detail: "upstream error" }]), false);
+
+  const matches = await perps.markets.instrumentMatches();
+  assert.equal(matches.length, 1);
+  assert.equal(matches[0].base_asset_id, "BTC");
+  assert.equal(matches[0].multiple_listings_on_venue, false);
+  assert.equal(calls[0].url, `${DATA}/perpetuals/instrument-matches`);
+  assert.equal(calls[0].headers["x-api-key"], undefined);
+
+  const err = await failure(perps.markets.instrumentMatches());
+  assert.equal(err.status, 502);
+});
+
+test("execution: routeQuote queries /perps/route-quote, types legs and exclusions, and validates input", async () => {
+  const preview = {
+    asset: "BTC",
+    side: "buy",
+    base_quantity: "0.05",
+    comparison_asset: "USD",
+    pricing: "indicative_before_fees",
+    best_venue: "hyperliquid_perps",
+    fee_basis: "reference_tier_venue_taker_fee",
+    best_venue_with_fees: "polymarket_perps",
+    book_time_gap_ms: 120,
+    book_read_gap_ms: 18,
+    quotes: [{
+      venue: "hyperliquid_perps",
+      native_instrument: "BTC",
+      quote_asset: "USD",
+      book_time: "2026-12-24T00:00:00Z",
+      book_age_ms: 210,
+      conversion_time: "2026-12-24T00:00:00Z",
+      usd_per_quote_unit: "1",
+      gross_usd: "4500.00",
+      vwap_usd: "90000.00",
+      worst_price_usd: "90010.00",
+      taker_fee_usd: "2.025",
+      net_notional_usd: "4502.025",
+    }],
+    excluded: [["polymarket_perps", { Unavailable: "Depth" }]],
+    sor_fee_estimate: {
+      billingMode: "sor_shadow",
+      isEstimate: true,
+      benchmarkKind: "second_best_venue",
+      benchmarkVenue: "hyperliquid_perps",
+      estimatedBenchmarkPrice: "90010",
+      estimatedFillPrice: "90000",
+      estimatedSavingsUsd: "0.50",
+      estimatedSavingsBps: "1.11",
+      estimatedKairosFeeUsd: "0.10",
+      estimatedPartnerFeeUsd: "0",
+      estimatedTotalFeeUsd: "0.10",
+      maxFeeUsd: null,
+      uncapped: true,
+    },
+  };
+  let n = 0;
+  const { perps, calls } = client(() => (++n === 1 ? [200, preview] : [400, { error: "Base quantity must be positive", code: "VALIDATION_INVALID_ORDER" }]));
+
+  assert.throws(() => perps.routeQuote({ asset: "", side: "buy", base_quantity: "0.05" }), TypeError);
+  assert.throws(() => perps.routeQuote({ asset: "BTC", side: "buy", base_quantity: "" }), TypeError);
+  assert.equal(calls.length, 0);
+
+  const got = await perps.routeQuote({ asset: "BTC", side: "buy", base_quantity: "0.05" });
+  assert.equal(got.best_venue, "hyperliquid_perps");
+  assert.equal(got.best_venue_with_fees, "polymarket_perps");
+  assert.equal(got.quotes[0].vwap_usd, "90000.00");
+  assert.deepEqual(got.excluded, [["polymarket_perps", { Unavailable: "Depth" }]]);
+  assert.equal(got.sor_fee_estimate?.billingMode, "sor_shadow");
+  assert.deepEqual(query(new URL(calls[0].url)), { asset: "BTC", side: "buy", base_quantity: "0.05" });
+  assert.equal(new URL(calls[0].url).pathname, "/perps/route-quote");
+
+  const err = await failure(perps.routeQuote({ asset: "BTC", side: "buy", base_quantity: "0" }));
+  assert.equal(err.status, 400);
+
+  const unauth = new PerpsClient({ fetch: async () => new Response("{}", { status: 200 }) });
+  await assert.rejects(() => unauth.routeQuote({ asset: "BTC", side: "buy", base_quantity: "0.05" }), /need `auth`/);
 });

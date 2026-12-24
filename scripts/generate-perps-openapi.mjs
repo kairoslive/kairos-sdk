@@ -1,10 +1,10 @@
 // Generates src/openapi/perps-*.ts from the perps paths of Kairos' OpenAPI specs.
 //
-// The perps surface ships on staging before the public docs publish it, so this reads the specs from a directory
-// (for example `docs/api/` of a kairos checkout at the staging ref) or a base URL, keeps only the perps paths and
-// the components they reference, and writes one types file per API:
+// Reads from https://app.kairos.trade/openapi/ by default, or from a custom base URL / local directory URL
+// passed as the first argument, keeps only the perps paths and the components they reference, and writes one
+// types file per API:
 //
-//   node scripts/generate-perps-openapi.mjs file:///path/to/kairos/docs/api/
+//   node scripts/generate-perps-openapi.mjs [base URL]
 import { readFile, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import openapiTS, { astToString } from "openapi-typescript";
@@ -18,8 +18,7 @@ const specs = [
   { name: "perps-data", file: "data-api.yaml", keep: (p) => p.startsWith("/perpetuals/") },
 ];
 
-const base = process.argv[2];
-if (!base) throw new Error("usage: generate-perps-openapi.mjs <spec directory URL, e.g. file:///…/kairos/docs/api/>");
+const base = process.argv[2] ?? "https://app.kairos.trade/openapi/";
 
 for (const { name, file, keep } of specs) {
   const source = new URL(file, base);

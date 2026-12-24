@@ -24,7 +24,7 @@ export interface KairosOptions {
   execution?: Omit<ExecutionOptions, "fetch">;
   /** Wallet API: your Kairos base URL, partner id (or API key, server-side) and the wallet's EIP-1193 provider. */
   wallet?: Omit<WalletClientOptions, "fetch">;
-  /** Perps: API key and hosts. Defaults to the staging hosts (see `PERPS_HOSTS`); pass `environment: "production"` for prod. */
+  /** Perps: API key and hosts. Defaults to production (see `PERPS_HOSTS`). */
   perps?: Omit<PerpsOptions, "fetch">;
   fetch?: FetchLike;
 }
@@ -252,6 +252,7 @@ export {
   type PerpHistoryPage,
   type PerpHistoryRange,
   type PerpInstrument,
+  type PerpInstrumentMatch,
   type PerpInstrumentRules,
   type PerpLeverage,
   type PerpLiquidation,
@@ -265,6 +266,11 @@ export {
   type PerpOrderStatus,
   type PerpPageQuery,
   type PerpPosition,
+  type PerpRouteQuote,
+  type PerpRouteQuoteExclusion,
+  type PerpRouteQuoteInput,
+  type PerpRouteQuoteLeg,
+  type PerpRouteQuoteQuery,
   type PerpSide,
   type PerpSnapshot,
   type PerpStateUpdate,
@@ -280,8 +286,45 @@ export {
   type PerpsOptions,
 } from "./perps.ts";
 
-export { DataClient, type DiscoverQuery } from "./data.ts";
-export { ExecutionClient, EXECUTION_URL, type ExecutionOptions, type RouteQuoteQuery, type RouteBuyInput, type RouteCloseInput, type RouteLinkInput } from "./execution.ts";
+export {
+  DataClient,
+  type DiscoverQuery,
+  type SportsResourceItem,
+  type SportsResourcesQuery,
+  type SportsResourcesResponse,
+} from "./data.ts";
+export {
+  ExecutionClient,
+  EXECUTION_URL,
+  type ExecutionOptions,
+  type RouteBuyInput,
+  type RouteBuyResult,
+  type RouteCancelResult,
+  type RouteCloseInput,
+  type RouteCloseResult,
+  type RouteLinkInput,
+  type RouteQuoteLeg,
+  type RouteQuoteQuery,
+  type RouteQuoteResult,
+  type RouteView,
+  type SorFeeEstimate,
+} from "./execution.ts";
+export {
+  CollateralClient,
+  isCollateralMoveFinal,
+  matchesCollateralIdempotencyKey,
+  newCollateralIdempotencyKey,
+  type CollateralLedgerRef,
+  type CollateralMoveInput,
+  type CollateralMoveOpenOptions,
+  type CollateralMoveOpened,
+  type CollateralMoveState,
+  type CollateralMoveStatus,
+  type CollateralMovesQuery,
+  type CollateralQuote,
+  type CollateralQuoteInput,
+  type CollateralRail,
+} from "./collateral.ts";
 export { RestClient, type RestAuth, type RestOptions, type DataPaths, type ExecutionPaths, type MarketDataPaths } from "./rest.ts";
 export {
   EventsClient, type EventsPage, type EventsQuery, type EventStatus, type MatchedEvent, type MatchedEventRef,

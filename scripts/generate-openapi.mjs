@@ -8,7 +8,7 @@ const specs = {
 };
 
 await Promise.all(Object.entries(specs).map(async ([name, file]) => {
-  const source = new URL(file, process.argv[2] ?? "https://docs.kairos.trade/openapi/");
+  const source = new URL(file, process.argv[2] ?? "https://app.kairos.trade/openapi/");
   const spec = source.protocol === "file:" ? await readFile(source, "utf8") : await download(source);
   const ast = await openapiTS(spec, { alphabetize: true, exportType: true });
   await writeFile(new URL(`../src/openapi/${name}.ts`, import.meta.url),

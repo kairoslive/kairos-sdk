@@ -1,8 +1,12 @@
 import { RestClient, type DataPaths, type RestOptions } from "./rest.ts";
 import type { CallOptions } from "./common.ts";
+import type { components as DataComponents } from "./openapi/data.ts";
 import { DATA_URL } from "./traders.ts";
 
 export type DiscoverQuery = NonNullable<DataPaths["/api/markets/discover/v2"]["get"]["parameters"]["query"]>;
+export type SportsResourcesQuery = NonNullable<DataPaths["/sports/resources"]["get"]["parameters"]["query"]>;
+export type SportsResourcesResponse = DataComponents["schemas"]["SportsResourcesResponse"];
+export type SportsResourceItem = DataComponents["schemas"]["SportsResourceItem"];
 
 export class DataClient extends RestClient<DataPaths> {
   constructor(options: RestOptions = {}) {
@@ -32,6 +36,11 @@ export class DataClient extends RestClient<DataPaths> {
 
   sportsComboMarkets(opts: CallOptions = {}) {
     return this.request("GET", "/sports/combo-markets", opts);
+  }
+
+  /** `GET /sports/resources`: paginated sports box scores, lineups, injuries, identity, and season stats. */
+  sportsResources(query: SportsResourcesQuery = {}, opts: CallOptions = {}) {
+    return this.request("GET", "/sports/resources", { query, signal: opts.signal });
   }
 
   discoverSearchIndex(opts: CallOptions = {}) {

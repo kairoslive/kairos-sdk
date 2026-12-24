@@ -11,7 +11,7 @@ const frames = [
   "OrderbookSnapshot", "OrderbookDelta", "OrderbookDeltaBatch", "Candle", "TradeBatch", "PriceUpdate", "Volume",
   "PongResponse", "SubscribedResponse", "UnsubscribedResponse", "ErrorResponse", "Quote", "TickSizeUpdate",
   "MarketResolvedNotice", "MarketResolutionUpdate", "EnrichedTradeBatch", "TradePnLBatch",
-  "SportsGameUpdate", "SportsSnapshot", "SportsEventUpdate",
+  "SportsGameUpdate", "SportsSnapshot", "SportsEventUpdate", "SportsResourceUpdate",
   "SyntheticSnapshot", "SyntheticDelta", "SyntheticQuote", "SyntheticTradeBatch",
 ];
 const primitives = new Set(["int64", "uint64", "int32", "uint32", "bool", "double", "string", "bytes"]);
