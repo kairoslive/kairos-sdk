@@ -18,6 +18,16 @@ const KEY = { clientId: "client-1", apiKey: "key-1", apiSecret: "secret-1" };
 const SOURCE: CollateralLedgerRef = { venue: "polymarket", class: "spot", shard: null };
 const DEST: CollateralLedgerRef = { venue: "hyperliquid", class: "spot", shard: null };
 
+/** An executor error body: the top-level `code` is CamelCase, `error_details.code` is the documented one. */
+function refusal(code: string, message: string) {
+  const camel = code.toLowerCase().replace(/(?:^|_)([a-z])/g, (_, c: string) => c.toUpperCase());
+  return { error: message, code: camel, error_details: { code, message } };
+}
+
+function stableCode(err: unknown): string | undefined {
+  return ((err as KairosError).body as { error_details?: { code?: string } }).error_details?.code;
+}
+
 test("CollateralClient requires authentication before making requests", async () => {
   const { impl, calls } = fakeFetch([() => [200, []]]);
   const kairos = createKairos({ execution: { baseUrl: "https://exec.test" }, fetch: impl });
@@ -53,7 +63,7 @@ test("CollateralClient lists rails and propagates execution errors", async () =>
   const { impl, calls } = fakeFetch([
     () => (++step === 1
       ? [200, [rail]]
-      : [503, { code: "BRIDGE_EXECUTE_DISABLED", error: "Moving funds is not available on this deployment" }]),
+      : [503, refusal("BRIDGE_EXECUTE_DISABLED", "Moving funds is not available on this deployment")]),
   ]);
   const kairos = createKairos({
     execution: { baseUrl: "https://exec.test", auth: { apiKey: KEY } },
@@ -70,7 +80,7 @@ test("CollateralClient lists rails and propagates execution errors", async () =>
 
   await assert.rejects(
     kairos.execution.collateral.rails(),
-    (err: unknown) => err instanceof KairosError && err.status === 503 && err.code === "BRIDGE_EXECUTE_DISABLED" && !err.outcomeUnknown,
+    (err: unknown) => err instanceof KairosError && err.status === 503 && stableCode(err) === "BRIDGE_EXECUTE_DISABLED" && !err.outcomeUnknown,
   );
 });
 
@@ -112,7 +122,7 @@ test("CollateralClient quotes moves with default deliver_exactly and surfaces un
       step += 1;
       if (step === 1) return [200, priced];
       if (step === 2) return [200, unavailable];
-      return [403, { code: "BRIDGE_CAPABILITY_REQUIRED", error: "bridge capability is not enabled" }];
+      return [403, refusal("BRIDGE_CAPABILITY_REQUIRED", "bridge capability is not enabled")];
     },
   ]);
   const client = new CollateralClient({ baseUrl: "https://exec.test", auth: { apiKey: KEY }, fetch: impl });
@@ -138,7 +148,7 @@ test("CollateralClient quotes moves with default deliver_exactly and surfaces un
 
   await assert.rejects(
     client.quote({ source: SOURCE, destination: DEST, amount_usdc: "50" }),
-    (err: unknown) => err instanceof KairosError && err.status === 403 && err.code === "BRIDGE_CAPABILITY_REQUIRED",
+    (err: unknown) => err instanceof KairosError && err.status === 403 && stableCode(err) === "BRIDGE_CAPABILITY_REQUIRED",
   );
 });
 
@@ -191,6 +201,9 @@ test("CollateralClient opens moves with required Idempotency-Key and supports sa
   assert.throws(() => kairos.execution.collateral.open(input, { idempotencyKey: "   " }), TypeError);
   assert.throws(() => kairos.execution.collateral.open(input, { idempotencyKey: "bad\nkey" }), TypeError);
   assert.throws(() => kairos.execution.collateral.open(input, { idempotencyKey: "perp-route-funding:123" }), TypeError);
+  // The server reads a non-ASCII header value as a missing key.
+  assert.throws(() => kairos.execution.collateral.open(input, { idempotencyKey: "clé-1" }), TypeError);
+  assert.throws(() => kairos.execution.collateral.open(input, { idempotencyKey: "key-\u{1F511}" }), TypeError);
   assert.equal(calls.length, 0);
 
   // Unknown-outcome failure does not auto-retry; caller keeps the key and retries explicitly with the same key.
@@ -244,9 +257,9 @@ test("CollateralClient reads move status by intent id and rejects empty ids", as
   };
   const { impl, calls } = fakeFetch([
     (c) => (c.path === "/v1/collateral/moves/intent%2F1" ? [200, status] : undefined),
-    (c) => (c.path === "/v1/collateral/moves/missing" ? [404, { code: "VALIDATION_MARKET_NOT_FOUND", error: "movement not found" }] : undefined),
+    (c) => (c.path === "/v1/collateral/moves/missing" ? [404, refusal("VALIDATION_MARKET_NOT_FOUND", "no such movement")] : undefined),
     (c) => (c.path === "/v1/collateral/moves" && c.url.includes("user=other-user")
-      ? [403, { code: "AUTH_IDENTITY_MISMATCH", error: "cannot read another user's moves" }]
+      ? [403, refusal("AUTH_IDENTITY_MISMATCH", "A movement history belongs to the account that owns it")]
       : undefined),
     (c) => (c.path === "/v1/collateral/moves" ? [200, [status]] : undefined),
   ]);
@@ -266,13 +279,13 @@ test("CollateralClient reads move status by intent id and rejects empty ids", as
   await assert.rejects(client.get("missing"), (err: unknown) => err instanceof KairosError && err.status === 404);
   await assert.rejects(
     client.list({ user: "other-user" }),
-    (err: unknown) => err instanceof KairosError && err.status === 403 && err.code === "AUTH_IDENTITY_MISMATCH",
+    (err: unknown) => err instanceof KairosError && err.status === 403 && stableCode(err) === "AUTH_IDENTITY_MISMATCH",
   );
 });
 
 test("CollateralClient exposes no quote authorization helper for first-party session routes", async () => {
   const { impl, calls } = fakeFetch([
-    () => [403, { code: "BRIDGE_ROUTE_UNAVAILABLE", error: "interactive session required" }],
+    () => [403, refusal("BRIDGE_ROUTE_UNAVAILABLE", "interactive session required")],
   ]);
   const kairos = createKairos({
     execution: { baseUrl: "https://exec.test", auth: { apiKey: KEY } },
@@ -289,4 +302,73 @@ test("CollateralClient exposes no quote authorization helper for first-party ses
     (err: unknown) => err instanceof KairosError && err.status === 403,
   );
   assert.equal(calls[0].path, "/v1/collateral/quotes/q_1/authorization");
+});
+
+test("CollateralClient open reports an unknown outcome when the server may have kept the move", async () => {
+  const input: CollateralMoveInput = { source: SOURCE, destination: DEST, amount_usdc: "50", quote_id: "q_123" };
+  const outcome = async (status: number, body: unknown) => {
+    const { impl, calls } = fakeFetch([() => [status, body]]);
+    const client = new CollateralClient({ baseUrl: "https://exec.test", auth: { apiKey: KEY }, fetch: impl });
+    const err = await client.open(input, { idempotencyKey: "bot run\t42~" }).then(() => undefined, (e: unknown) => e);
+    assert.ok(err instanceof KairosError);
+    assert.equal(err.status, status);
+    assert.deepEqual(err.body, body);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].headers["Idempotency-Key"], "bot run\t42~");
+    return err.outcomeUnknown;
+  };
+
+  assert.equal(await outcome(503, refusal("BRIDGE_ROUTER_UNAVAILABLE", "the collateral router is unavailable")), true);
+  assert.equal(await outcome(400, refusal("BRIDGE_ROUTE_UNAVAILABLE", "the movement was refused: signer_backpressure")), true);
+  assert.equal(await outcome(400, refusal("BRIDGE_ROUTE_UNAVAILABLE", "the movement was refused: quote_replay_mismatch")), true);
+  assert.equal(await outcome(500, refusal("INTERNAL_ERROR", "internal error")), true);
+
+  // These are answered before a move exists.
+  assert.equal(await outcome(503, refusal("BRIDGE_EXECUTE_DISABLED", "bridge execution is disabled")), false);
+  assert.equal(await outcome(403, refusal("BRIDGE_ROUTE_UNAVAILABLE", "this rail is not available")), false);
+  assert.equal(await outcome(400, refusal("VALIDATION_INVALID_ORDER", "no rail moves funds between these ledgers")), false);
+  assert.equal(await outcome(429, refusal("BRIDGE_RATE_LIMITED", "Too many collateral requests")), false);
+});
+
+test("CollateralClient open passes a dropped connection or an abort through without a second attempt", async () => {
+  const input: CollateralMoveInput = { source: SOURCE, destination: DEST, amount_usdc: "50", quote_id: "q_123" };
+  let attempts = 0;
+  const dropped = new CollateralClient({
+    baseUrl: "https://exec.test",
+    auth: { apiKey: KEY },
+    fetch: async () => {
+      attempts += 1;
+      throw new TypeError("fetch failed");
+    },
+  });
+  await assert.rejects(dropped.open(input, { idempotencyKey: "k-1" }), /fetch failed/);
+  assert.equal(attempts, 1);
+
+  const abort = new AbortController();
+  const hanging = new CollateralClient({
+    baseUrl: "https://exec.test",
+    auth: { apiKey: KEY },
+    fetch: (_url, init) => {
+      attempts += 1;
+      return new Promise((_, reject) => {
+        if (!init?.signal) return reject(new Error("no signal"));
+        init.signal.addEventListener("abort", () => reject(init.signal!.reason));
+      });
+    },
+  });
+  const pending = hanging.open(input, { idempotencyKey: "k-1", signal: abort.signal });
+  abort.abort(new Error("caller gave up"));
+  await assert.rejects(pending, /caller gave up/);
+  assert.equal(attempts, 2);
+});
+
+test("CollateralClient reads and quotes honour the caller's abort signal", async () => {
+  const { impl, calls } = fakeFetch([() => [200, []]]);
+  const client = new CollateralClient({ baseUrl: "https://exec.test", auth: { apiKey: KEY }, fetch: impl });
+  const { signal } = new AbortController();
+  await client.rails({ signal });
+  await client.quote({ source: SOURCE, destination: DEST, amount_usdc: "1" }, { signal });
+  await client.list(undefined, { signal });
+  await client.get("intent-1", { signal });
+  assert.deepEqual(calls.map((c) => c.signal), [signal, signal, signal, signal]);
 });

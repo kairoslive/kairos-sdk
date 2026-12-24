@@ -3,6 +3,7 @@
 // unknown outcome can be retried only with that same key.
 
 import { idempotencyKey, type CallOptions } from "./common.ts";
+import { KairosError } from "./http.ts";
 import { RestClient, type ExecutionPaths, type RestOptions } from "./rest.ts";
 import type { components as ExecutionComponents } from "./openapi/execution.ts";
 
@@ -50,6 +51,7 @@ export function newCollateralIdempotencyKey(): string {
 /**
  * True when `move` belongs to `clientKey`.
  * `open()` echoes the raw header key, while `list()` and `get()` return the durable `move:<user_id>:<client_key>` form.
+ * No match in `list()` does not prove the move was never opened: it can still be on its way, or not be listed.
  */
 export function matchesCollateralIdempotencyKey(
   move: Pick<CollateralMoveStatus, "idempotency_key">,
@@ -65,9 +67,8 @@ export function matchesCollateralIdempotencyKey(
 
 export interface CollateralMoveOpenOptions extends CallOptions {
   /**
-   * Caller-owned idempotency key (generate once with `newCollateralIdempotencyKey()`).
-   * Required so the caller still holds the key if `open()` fails with `err.outcomeUnknown === true`
-   * and can retry only with the same key or reconcile via `list()`.
+   * One key per intended move, in printable ASCII: generate it once with `newCollateralIdempotencyKey()`, store it before
+   * calling, and send it with every retry. Only a new key can open a second move.
    */
   idempotencyKey: string;
 }
@@ -75,7 +76,8 @@ export interface CollateralMoveOpenOptions extends CallOptions {
 function validateIdempotencyKey(raw: string): string {
   const trimmed = typeof raw === "string" ? raw.trim() : "";
   if (!trimmed) throw new TypeError("idempotencyKey is required");
-  if (/[\r\n]/.test(trimmed)) throw new TypeError("idempotencyKey must not contain newlines");
+  // The server reads any other header value as a missing key.
+  if (/[^\t\x20-\x7e]/.test(trimmed)) throw new TypeError("idempotencyKey must be printable ASCII");
   if (trimmed.startsWith(RESERVED_IDEMPOTENCY_PREFIX)) {
     throw new TypeError(`idempotencyKey must not start with reserved prefix "${RESERVED_IDEMPOTENCY_PREFIX}"`);
   }
@@ -92,6 +94,21 @@ function requireAuth(authenticated: boolean): void {
   if (!authenticated) {
     throw new TypeError("collateral calls need `auth`: pass { apiKey: { clientId, apiKey, apiSecret } }");
   }
+}
+
+/** An `open()` answer the server also gives while it keeps the move pending, so it never proves that nothing moved. */
+class MoveMayBePendingError extends KairosError {
+  override get outcomeUnknown(): boolean {
+    return true;
+  }
+}
+
+function openError(err: unknown): unknown {
+  if (!(err instanceof KairosError)) return err;
+  // The top-level `code` is spelled differently; `error_details.code` is the documented one.
+  const code = (err.body as { error_details?: { code?: unknown } } | undefined)?.error_details?.code;
+  const mayBePending = code === "BRIDGE_ROUTER_UNAVAILABLE" || (err.status === 400 && code === "BRIDGE_ROUTE_UNAVAILABLE");
+  return mayBePending ? new MoveMayBePendingError(err.status, err.message, err.body, err.retryAfterSeconds) : err;
 }
 
 /** Collateral move client for authenticated accounts (`/v1/collateral/*`). Exposed as `sdk.execution.collateral`. */
@@ -123,9 +140,12 @@ export class CollateralClient {
   }
 
   /**
-   * `POST /v1/collateral/moves`: opens a move under the caller's `idempotencyKey`. Needs `trade:execute`.
-   * Never retries automatically; if the call fails with an unknown outcome, retry only with the same `idempotencyKey`
-   * (a replay returns `created: false`) or inspect `list()` with `matchesCollateralIdempotencyKey()`.
+   * `POST /v1/collateral/moves`: opens the quoted move under the caller's `idempotencyKey`. Needs `trade:execute`. Send the
+   * quote's own `source`, `destination`, `amount_usdc` and `quote_id`.
+   *
+   * Never retries by itself. After `outcomeUnknown`, a network error or an abort the move may still run, so retry with the
+   * same key: a used key returns its first move (`created: false`) and never opens a second one. If the quote has expired,
+   * send a fresh one under the same key; it is refused while the first move is pending.
    */
   open(input: CollateralMoveInput, opts: CollateralMoveOpenOptions): Promise<CollateralMoveOpened> {
     requireAuth(this.authenticated);
@@ -134,10 +154,12 @@ export class CollateralClient {
       headers: { "Idempotency-Key": key },
       body: input,
       signal: opts.signal,
+    }).catch((err: unknown) => {
+      throw openError(err);
     });
   }
 
-  /** `GET /v1/collateral/moves`: lists the account's recent moves, newest first (up to 100). Needs `trade:read`. */
+  /** `GET /v1/collateral/moves`: the account's recent moves, newest first (up to 100; not proof of absence). Needs `trade:read`. */
   list(query?: CollateralMovesQuery, opts: CallOptions = {}): Promise<CollateralMoveStatus[]> {
     requireAuth(this.authenticated);
     return this.rest.request("GET", "/v1/collateral/moves", { query, signal: opts.signal });

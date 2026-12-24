@@ -354,6 +354,11 @@ test("hosts default to production; staging and explicit URLs override", async ()
     "https://own.test/perps/positions",
     `${PERPS_HOSTS.production.dataUrl}/perpetuals/venues`,
   ]);
+  assert.deepEqual(PERPS_HOSTS.production, {
+    executionUrl: "https://execution.kairos.trade",
+    marketDataUrl: "https://md.kairos.trade",
+    dataUrl: "https://data.kairos.trade",
+  });
 });
 
 test("market data: instrumentMatches reads /perpetuals/instrument-matches without auth and surfaces errors", async () => {
@@ -458,6 +463,12 @@ test("execution: routeQuote queries /perps/route-quote, types legs and exclusion
 
   const err = await failure(perps.routeQuote({ asset: "BTC", side: "buy", base_quantity: "0" }));
   assert.equal(err.status, 400);
+
+  const { signal } = new AbortController();
+  let sent: AbortSignal | null | undefined;
+  const watched = new PerpsClient({ auth: { apiKey: KEY }, fetch: async (_url, init) => { sent = init?.signal; return new Response("{}"); } });
+  await watched.routeQuote({ asset: "BTC", side: "sell", base_quantity: "1" }, { signal });
+  assert.equal(sent, signal);
 
   const unauth = new PerpsClient({ fetch: async () => new Response("{}", { status: 200 }) });
   await assert.rejects(() => unauth.routeQuote({ asset: "BTC", side: "buy", base_quantity: "0.05" }), /need `auth`/);

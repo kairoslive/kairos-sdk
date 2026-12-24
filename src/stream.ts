@@ -242,7 +242,7 @@ export type MarketStreamTopic =
 export interface MarketStreamContract {
   /** Provider's subscription namespace, e.g. polymarket, synthetic, or sports. */
   provider: string;
-  /** Use the id for this topic: e.g. Polymarket condition id for a book, numeric id for trades. */
+  /** Use the id for this topic: e.g. Polymarket condition id for a book, numeric id for trades, `league:nba` for sports. */
   contractId: string;
 }
 

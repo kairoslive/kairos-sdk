@@ -2,6 +2,8 @@
 //
 //   KAIROS_SDK_LIVE=1 pnpm test:live:perps
 //
+// Runs against production unless KAIROS_ENV=staging. Use a key made for the environment you pick.
+//
 // Read-only by default: discovery, books, funding and history, plus your margin, positions, orders and fills when a
 // key is given (KAIROS_CLIENT_ID / KAIROS_API_KEY / KAIROS_API_SECRET, or KAIROS_SDK_CREDENTIALS_FILE pointing at a
 // JSON file {client_id, api_key, api_secret}). The key needs `trade:read`.
