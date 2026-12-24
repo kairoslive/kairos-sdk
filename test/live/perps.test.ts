@@ -19,7 +19,7 @@ import assert from "node:assert/strict";
 import { KairosError, newClientOrderId, PerpsClient, type PerpVenue, type PerpsEnvironment } from "../../src/index.ts";
 
 const live = process.env.KAIROS_SDK_LIVE === "1";
-const environment = (process.env.KAIROS_ENV ?? "staging") as PerpsEnvironment;
+const environment = (process.env.KAIROS_ENV ?? "production") as PerpsEnvironment;
 assert.ok(environment === "staging" || environment === "production", "KAIROS_ENV must be staging or production");
 const orders = process.env.KAIROS_SDK_LIVE_ORDERS === "1";
 if (orders) {
@@ -67,6 +67,8 @@ test(`[${environment}] discovery: venues and instruments map to execution ids`, 
     assert.ok(instruments.every((i) => i.execution_venue === venue), `${venue} rows carry their execution venue`);
     assert.ok(instruments.some((i) => i.execution_instrument_id === probe[venue]), `${venue} lists ${probe[venue]}`);
   }
+  const matches = await perps.markets.instrumentMatches();
+  assert.ok(Array.isArray(matches), "instrumentMatches returns a list");
 });
 
 test(`[${environment}] books and current funding on every venue`, { skip }, async () => {

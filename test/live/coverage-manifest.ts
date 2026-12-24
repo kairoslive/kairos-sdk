@@ -99,6 +99,7 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   "data.discoverExpiring": { mode: "live-read", sdkMethod: "data.discoverExpiring" },
   "data.discoverSubcategories": { mode: "live-read", sdkMethod: "data.discoverSubcategories" },
   "data.sportsComboMarkets": { mode: "live-read", sdkMethod: "data.sportsComboMarkets" },
+  "data.sportsResources": { mode: "live-read", sdkMethod: "data.sportsResources" },
   "data.discoverSearchIndex": { mode: "live-read", sdkMethod: "data.discoverSearchIndex" },
   // TraderClient
   "traders.positions": { mode: "live-read", sdkMethod: "traders.positions" },
@@ -117,6 +118,11 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     unitTest: REST_UNIT,
   },
   "execution.routes": { mode: "live-read", sdkMethod: "execution.routes" },
+  "execution.routeCancel": {
+    mode: "unit-only",
+    reason: "Cancels a live routed order",
+    unitTest: "ExecutionClient routeCancel cancels a resting route and rejects empty ids or server errors",
+  },
   "execution.routeLink": {
     mode: "unit-only",
     reason: "Mutates market links",
@@ -147,6 +153,24 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     mode: "unit-only",
     reason: "Redeems a resolved combo",
     unitTest: REST_UNIT,
+  },
+  // CollateralClient
+  "execution.collateral.rails": { mode: "live-read", sdkMethod: "execution.collateral.rails" },
+  "execution.collateral.quote": {
+    mode: "unit-only",
+    reason: "Prices a collateral move between user ledgers",
+    unitTest: "CollateralClient quotes moves with default deliver_exactly and surfaces unavailable reasons",
+  },
+  "execution.collateral.open": {
+    mode: "unit-only",
+    reason: "Moves real funds between user ledgers",
+    unitTest: "CollateralClient opens moves with required Idempotency-Key and supports safe replay after unknown outcomes",
+  },
+  "execution.collateral.list": { mode: "live-read", sdkMethod: "execution.collateral.list" },
+  "execution.collateral.get": {
+    mode: "unit-only",
+    reason: "Requires an existing collateral move intent_id",
+    unitTest: "CollateralClient reads move status by intent id and rejects empty ids",
   },
   // WalletClient (/v3)
   "wallet.status": { mode: "live-read", sdkMethod: "wallet.status" },
@@ -321,6 +345,7 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   // PerpsClient
   "perps.markets.venues": { mode: "live-read", sdkMethod: "perps.markets.venues" },
   "perps.markets.instruments": { mode: "live-read", sdkMethod: "perps.markets.instruments" },
+  "perps.markets.instrumentMatches": { mode: "live-read", sdkMethod: "perps.markets.instrumentMatches" },
   "perps.markets.snapshot": { mode: "live-read", sdkMethod: "perps.markets.snapshot" },
   "perps.markets.currentFunding": { mode: "live-read", sdkMethod: "perps.markets.currentFunding" },
   "perps.markets.trades": { mode: "live-read", sdkMethod: "perps.markets.trades" },
@@ -338,6 +363,7 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   "perps.orderHistory": { mode: "live-read", sdkMethod: "perps.orderHistory" },
   "perps.fundingPayments": { mode: "live-read", sdkMethod: "perps.fundingPayments" },
   "perps.kalshiAccounts": { mode: "live-read", sdkMethod: "perps.kalshiAccounts" },
+  "perps.routeQuote": { mode: "live-read", sdkMethod: "perps.routeQuote" },
   "perps.instrumentRules": { mode: "live-read", sdkMethod: "perps.instrumentRules" },
   "perps.leverage": { mode: "live-read", sdkMethod: "perps.leverage" },
   "perps.placeOrder": { mode: "live-write", sdkMethod: "perps.placeOrder" },
@@ -444,6 +470,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /markets/metadata": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:POST /markets/metadata/batch": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /markets/outcomes": unitOp("Typed via sdk.data.request(); no dedicated helper"),
+  "data:GET /perpetuals/instrument-matches": { mode: "live-read", sdkMethod: "perps.markets.instrumentMatches" },
   "data:GET /perpetuals/instruments": { mode: "live-read", sdkMethod: "perps.markets.instruments" },
   "data:GET /perpetuals/venues": { mode: "live-read", sdkMethod: "perps.markets.venues" },
   "data:GET /pnl/{user_id}": unitOp("Typed via sdk.data.request(); requires user_id"),
@@ -472,6 +499,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /sports/live-events": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /sports/metadata": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /sports/poly-kalshi-pairings": unitOp("Typed via sdk.data.request(); no dedicated helper"),
+  "data:GET /sports/resources": { mode: "live-read", sdkMethod: "data.sportsResources" },
   "data:GET /sports/tournament-bracket": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /sports/upcoming-events": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /top-holders": unitOp("Typed via sdk.data.request(); no dedicated helper"),
@@ -484,10 +512,6 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /trader-stats/trades/{wallet_address}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /trades/history": unitOp("Legacy Data API trades; Market Data /v1/trades is primary"),
   "data:GET /trades/metrics": unitOp("Legacy Data API trade metrics; Market Data /v1/trades/metrics is primary"),
-  "data:GET /txodds/fixtures": unitOp("Typed via sdk.data.request(); no dedicated helper"),
-  "data:GET /txodds/fixtures/{fixture_id}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
-  "data:GET /txodds/fixtures/{fixture_id}/timeseries": unitOp("Typed via sdk.data.request(); no dedicated helper"),
-  "data:GET /txodds/fixtures/{fixture_id}/timing": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /wallet-tokens/{provider}/{wallet}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
 
   // ---- execution (123) ----
@@ -548,6 +572,10 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "execution:GET /orders/route-fees": { mode: "live-read", sdkMethod: "execution.routeFees" },
   "execution:GET /orders/route-quote": { mode: "live-read", sdkMethod: "execution.routeQuote" },
   "execution:GET /orders/routes": { mode: "live-read", sdkMethod: "execution.routes" },
+  "execution:POST /orders/routes/{id}/cancel": unitOp(
+    "Cancels a live routed order",
+    "ExecutionClient routeCancel cancels a resting route and rejects empty ids or server errors",
+  ),
   "execution:GET /perps/account": { mode: "live-read", sdkMethod: "perps.account" },
   "execution:GET /perps/fills": { mode: "live-read", sdkMethod: "perps.fills" },
   "execution:GET /perps/history/fills": { mode: "live-read", sdkMethod: "perps.fillHistory" },
@@ -588,7 +616,26 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "Triggers venue-side reconciliation write",
     "cancelOrder, cancelAll and reconcile send venue and account",
   ),
+  "execution:GET /perps/route-quote": { mode: "live-read", sdkMethod: "perps.routeQuote" },
   "execution:GET /positions/exposure": unitOp("Typed via sdk.execution.request(); account exposure"),
+  "execution:GET /v1/collateral/moves": { mode: "live-read", sdkMethod: "execution.collateral.list" },
+  "execution:POST /v1/collateral/moves": unitOp(
+    "Moves real funds between user ledgers",
+    "CollateralClient opens moves with required Idempotency-Key and supports safe replay after unknown outcomes",
+  ),
+  "execution:GET /v1/collateral/moves/{intent_id}": unitOp(
+    "Requires an existing collateral move intent_id",
+    "CollateralClient reads move status by intent id and rejects empty ids",
+  ),
+  "execution:POST /v1/collateral/quote": unitOp(
+    "Prices a collateral move between user ledgers",
+    "CollateralClient quotes moves with default deliver_exactly and surfaces unavailable reasons",
+  ),
+  "execution:POST /v1/collateral/quotes/{quote_id}/authorization": unitOp(
+    "Requires an interactive first-party session; no API-key SDK helper",
+    "CollateralClient exposes no quote authorization helper for first-party session routes",
+  ),
+  "execution:GET /v1/collateral/rails": { mode: "live-read", sdkMethod: "execution.collateral.rails" },
   "execution:POST /v1/synthetics": unitOp("Creates a synthetic market subscription"),
   "execution:GET /v1/synthetics/{synthetic_id}": unitOp("Requires an existing synthetic_id"),
   "execution:DELETE /v1/synthetics/subscriptions/{subscription_id}": unitOp("Deletes a synthetic subscription"),

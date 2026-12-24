@@ -1,27 +1,44 @@
+import { CollateralClient } from "./collateral.ts";
 import type { CallOptions } from "./common.ts";
 import { extractCellUrl, resolveTrustedCellOrigins } from "./perps.ts";
 import { RestClient, type ExecutionPaths, type RestOptions } from "./rest.ts";
+import type { components as ExecutionComponents } from "./openapi/execution.ts";
 
 export const EXECUTION_URL = "https://execution.kairos.trade";
 
+type Exec = ExecutionComponents["schemas"];
 type GetQuery<P extends keyof ExecutionPaths> = NonNullable<NonNullable<ExecutionPaths[P]["get"]>["parameters"]["query"]>;
 type PostBody<P extends keyof ExecutionPaths> = NonNullable<NonNullable<ExecutionPaths[P]["post"]>["requestBody"]>["content"]["application/json"];
 
+type RouteBuyDefaulted = "ceiling_all_in" | "collateral" | "post_only";
+type RouteCloseDefaulted = "post_only" | "slippage_cents";
+
 export type RouteQuoteQuery = GetQuery<"/orders/route-quote">;
-export type RouteBuyInput = PostBody<"/orders/route-buy">;
-export type RouteCloseInput = PostBody<"/orders/route-close">;
+export type RouteQuoteResult = Exec["OrderRouteQuoteResponse"];
+export type RouteQuoteLeg = Exec["OrderRouteQuoteLeg"];
+/** `POST /orders/route-buy`. The handler defaults `ceiling_all_in` and `post_only` to `false`, and omits `collateral` when unset. */
+export type RouteBuyInput = Omit<PostBody<"/orders/route-buy">, RouteBuyDefaulted> & Partial<Pick<PostBody<"/orders/route-buy">, RouteBuyDefaulted>>;
+export type RouteBuyResult = Exec["OrderRouteBuyResponse"];
+/** `POST /orders/route-close`. The handler defaults `post_only` to `false` and `slippage_cents` to `5`. */
+export type RouteCloseInput = Omit<PostBody<"/orders/route-close">, RouteCloseDefaulted> & Partial<Pick<PostBody<"/orders/route-close">, RouteCloseDefaulted>>;
+export type RouteCloseResult = Exec["OrderRouteCloseResponse"];
+export type RouteView = Exec["OrderRouteView"];
+export type RouteCancelResult = ExecutionPaths["/orders/routes/{id}/cancel"]["post"]["responses"][200]["content"]["application/json"];
 export type RouteLinkInput = PostBody<"/orders/market-links">;
+export type SorFeeEstimate = Exec["SorFeeEstimate"];
 
 export interface ExecutionOptions extends RestOptions {
   /**
    * Exact HTTPS origins allowed when following `cell_url` on `503 CELL_UNAVAILABLE` (combo calls on a host that does not
-   * serve Polymarket). Defaults to the Kairos cells for the standard staging and production hosts; none for a custom `baseUrl`.
+   * serve Polymarket). Defaults to the Kairos cells for the standard hosts; none for a custom `baseUrl`.
    */
   trustedCellOrigins?: readonly string[];
 }
 
 /** Trading API for authenticated accounts. Partner wallets use WalletClient instead. */
 export class ExecutionClient extends RestClient<ExecutionPaths> {
+  /** Collateral moves between this account's ledgers (`/v1/collateral/*`). */
+  readonly collateral: CollateralClient;
   private readonly options: RestOptions;
   private readonly trustedCellOrigins: ReadonlySet<string>;
   private readonly cells = new Map<string, RestClient<ExecutionPaths>>();
@@ -30,6 +47,7 @@ export class ExecutionClient extends RestClient<ExecutionPaths> {
     const baseUrl = options.baseUrl ?? EXECUTION_URL;
     super({ ...options, baseUrl });
     this.options = { auth: options.auth, fetch: options.fetch };
+    this.collateral = new CollateralClient({ ...this.options, baseUrl });
     this.trustedCellOrigins = resolveTrustedCellOrigins(baseUrl, options.trustedCellOrigins);
   }
 
@@ -58,15 +76,22 @@ export class ExecutionClient extends RestClient<ExecutionPaths> {
   }
 
   routeBuy(body: RouteBuyInput, opts: CallOptions = {}) {
-    return this.request("POST", "/orders/route-buy", { body, signal: opts.signal });
+    return this.request("POST", "/orders/route-buy", { body: body as PostBody<"/orders/route-buy">, signal: opts.signal });
   }
 
   routeClose(body: RouteCloseInput, opts: CallOptions = {}) {
-    return this.request("POST", "/orders/route-close", { body, signal: opts.signal });
+    return this.request("POST", "/orders/route-close", { body: body as PostBody<"/orders/route-close">, signal: opts.signal });
   }
 
   routes(query?: GetQuery<"/orders/routes">, opts: CallOptions = {}) {
     return this.request("GET", "/orders/routes", { query, signal: opts.signal });
+  }
+
+  /** `POST /orders/routes/{id}/cancel`: requests cancellation of a resting routed order and its outstanding legs. */
+  routeCancel(id: string, opts: CallOptions = {}) {
+    const routeId = typeof id === "string" ? id.trim() : "";
+    if (!routeId) throw new TypeError("route id is required");
+    return this.request("POST", "/orders/routes/{id}/cancel", { path: { id: routeId }, signal: opts.signal });
   }
 
   routeLink(body: RouteLinkInput, opts: CallOptions = {}) {

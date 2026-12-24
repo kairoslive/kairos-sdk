@@ -24,6 +24,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  CollateralClient,
   createKairos,
   DataClient,
   EventsClient,
@@ -271,6 +272,7 @@ test("[coverage] every generated OpenAPI operation, public SDK method, and unit-
   checkPrototype("data", DataClient);
   checkPrototype("traders", TraderClient);
   checkPrototype("execution", ExecutionClient);
+  checkPrototype("execution.collateral", CollateralClient);
   checkPrototype("wallet", WalletClient);
   checkPrototype("perps", PerpsClient);
   checkPrototype("perps.markets", PerpsMarketsClient);
@@ -568,6 +570,9 @@ test(`[${environment}] Data & Trader APIs: discover, sports combos, active marke
   await record("GET /sports/combo-markets", { sdkMethods: ["data.sportsComboMarkets"], specOps: ["data:GET /sports/combo-markets"] }, () =>
     sdk.data.sportsComboMarkets(),
   );
+  await record("GET /sports/resources", { sdkMethods: ["data.sportsResources"], specOps: ["data:GET /sports/resources"] }, () =>
+    sdk.data.sportsResources({ limit: 2 }),
+  );
   await record("GET /markets/active", { specOps: ["data:GET /markets/active"] }, () =>
     sdk.data.request("GET", "/markets/active", { query: { limit: 2 } }),
   );
@@ -637,6 +642,8 @@ test(`[${environment}] Execution API: health and authenticated read endpoints`, 
     recordSkip("GET /orders/route-fees", reason, { sdkMethods: ["execution.routeFees"], specOps: ["execution:GET /orders/route-fees"] });
     recordSkip("GET /orders/route-quote", reason, { sdkMethods: ["execution.routeQuote"], specOps: ["execution:GET /orders/route-quote"] });
     recordSkip("GET /combo/positions", reason, { sdkMethods: ["execution.comboPositions"], specOps: ["execution:GET /combo/positions"] });
+    recordSkip("GET /v1/collateral/rails", reason, { sdkMethods: ["execution.collateral.rails"], specOps: ["execution:GET /v1/collateral/rails"] });
+    recordSkip("GET /v1/collateral/moves", reason, { sdkMethods: ["execution.collateral.list"], specOps: ["execution:GET /v1/collateral/moves"] });
     t.skip(reason);
     return;
   }
@@ -683,6 +690,30 @@ test(`[${environment}] Execution API: health and authenticated read endpoints`, 
     "GET /combo/positions",
     { sdkMethods: ["execution.comboPositions"], specOps: ["execution:GET /combo/positions"] },
     () => sdk.execution.comboPositions(),
+  );
+  await record(
+    "GET /v1/collateral/rails",
+    { sdkMethods: ["execution.collateral.rails"], specOps: ["execution:GET /v1/collateral/rails"] },
+    async () => {
+      try {
+        await sdk.execution.collateral.rails();
+      } catch (err) {
+        if (err instanceof KairosError && (err.status === 403 || err.status === 503)) return;
+        throw err;
+      }
+    },
+  );
+  await record(
+    "GET /v1/collateral/moves",
+    { sdkMethods: ["execution.collateral.list"], specOps: ["execution:GET /v1/collateral/moves"] },
+    async () => {
+      try {
+        await sdk.execution.collateral.list();
+      } catch (err) {
+        if (err instanceof KairosError && (err.status === 403 || err.status === 503)) return;
+        throw err;
+      }
+    },
   );
 });
 
@@ -739,6 +770,11 @@ test(`[${environment}] Perps API: full public market data and authenticated read
     "GET /perpetuals/instruments",
     { sdkMethods: ["perps.markets.instruments"], specOps: ["data:GET /perpetuals/instruments"] },
     () => sdk.perps.markets.instruments({ venue: "hyperliquid_perps" }),
+  );
+  await record(
+    "GET /perpetuals/instrument-matches",
+    { sdkMethods: ["perps.markets.instrumentMatches"], specOps: ["data:GET /perpetuals/instrument-matches"] },
+    () => sdk.perps.markets.instrumentMatches(),
   );
   const hlInst = instruments[0]?.execution_instrument_id ?? "BTC";
   const now = Date.now();
@@ -800,6 +836,7 @@ test(`[${environment}] Perps API: full public market data and authenticated read
     recordSkip("GET /perps/history/orders", reason, { sdkMethods: ["perps.orderHistory"], specOps: ["execution:GET /perps/history/orders"] });
     recordSkip("GET /perps/history/funding", reason, { sdkMethods: ["perps.fundingPayments"], specOps: ["execution:GET /perps/history/funding"] });
     recordSkip("GET /perps/kalshi/accounts", reason, { sdkMethods: ["perps.kalshiAccounts"], specOps: ["execution:GET /perps/kalshi/accounts"] });
+    recordSkip("GET /perps/route-quote", reason, { sdkMethods: ["perps.routeQuote"], specOps: ["execution:GET /perps/route-quote"] });
     recordSkip("GET /perps/instruments", reason, { sdkMethods: ["perps.instrumentRules"], specOps: ["execution:GET /perps/instruments"] });
     recordSkip("GET /perps/leverage", reason, { sdkMethods: ["perps.leverage"], specOps: ["execution:GET /perps/leverage"] });
     return;
@@ -869,6 +906,18 @@ test(`[${environment}] Perps API: full public market data and authenticated read
     "GET /perps/kalshi/accounts",
     { sdkMethods: ["perps.kalshiAccounts"], specOps: ["execution:GET /perps/kalshi/accounts"] },
     () => sdk.perps.kalshiAccounts(),
+  );
+  await record(
+    "GET /perps/route-quote",
+    { sdkMethods: ["perps.routeQuote"], specOps: ["execution:GET /perps/route-quote"] },
+    async () => {
+      try {
+        await sdk.perps.routeQuote({ asset: "BTC", side: "buy", base_quantity: "0.01" });
+      } catch (err) {
+        if (err instanceof KairosError && (err.status === 403 || err.status === 503)) return;
+        throw err;
+      }
+    },
   );
   await record(
     "GET /perps/instruments (hyperliquid_perps)",

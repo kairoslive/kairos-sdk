@@ -12,6 +12,7 @@ import type { CallOptions } from "./common.ts";
 import { Http, KairosError, type FetchLike, type Query } from "./http.ts";
 import { RestClient, restAuthHeaders } from "./rest.ts";
 import type { ApiKeyCredentials } from "./wallets.ts";
+import type { components as ExecutionApiComponents } from "./openapi/execution.ts";
 import type { components as ExecutionComponents } from "./openapi/perps-execution.ts";
 import type { components as MarketDataComponents, paths as PerpsMarketDataPaths } from "./openapi/perps-market-data.ts";
 import type { components as DataComponents, paths as PerpsDataPaths } from "./openapi/perps-data.ts";
@@ -28,11 +29,7 @@ type Data = DataComponents["schemas"];
 
 export type PerpsEnvironment = "staging" | "production";
 
-/**
- * Base URLs per environment. Perps defaults to staging: production serves only `POST/GET /perps/orders`,
- * `DELETE /perps/orders/{id}`, cancel-all, positions and reconcile today. The other execution routes answer 404 there.
- * The staging executor trades on live venues with real funds.
- */
+/** Base URLs per environment. Defaults to `production`, which serves the full perps API. */
 export const PERPS_HOSTS = {
   staging: {
     executionUrl: "https://staging-execution.kairos.trade",
@@ -59,13 +56,13 @@ export const PERPS_CELL_ORIGINS = {
 } as const satisfies Record<PerpsEnvironment, readonly string[]>;
 
 export interface PerpsOptions {
-  /** Picks the default hosts. Default `staging`. */
+  /** Picks the default hosts. Default `production`. */
   environment?: PerpsEnvironment;
   /** Order Execution API base URL (`/perps/*`). Overrides `environment`. */
   executionUrl?: string;
   /** Market Data API base URL (`/v1/perpetuals/*`). Overrides `environment`. */
   marketDataUrl?: string;
-  /** Data API base URL (`/perpetuals/venues`, `/perpetuals/instruments`). Overrides `environment`. */
+  /** Data API base URL (`/perpetuals/*`). Overrides `environment`. */
   dataUrl?: string;
   /**
    * Explicit HTTPS origins allowed when following `cell_url` hints on `503 PERP_UNAVAILABLE`.
@@ -179,6 +176,72 @@ export interface PerpLeverage {
   max_leverage: number;
 }
 
+export interface PerpRouteQuoteQuery {
+  /** Uppercase perpetual asset symbol, e.g. `"BTC"`. */
+  asset: string;
+  side: PerpSide;
+  /** Positive base-asset quantity as a decimal string, e.g. `"0.001"`. */
+  base_quantity: string;
+}
+
+export type PerpRouteQuoteInput =
+  | "Listing"
+  | "Account"
+  | "Depth"
+  | "Fees"
+  | "Margin"
+  | "Owner"
+  | "Approval"
+  | "Position"
+  | "Preflight"
+  | "CurrencyConversion";
+
+export type PerpRouteQuoteExclusion =
+  | { Unavailable: PerpRouteQuoteInput }
+  | { InvalidOrder: string }
+  | "Identity"
+  | "Closed"
+  | "AccessDenied"
+  | "NotOpening"
+  | "MarginSettingMismatch"
+  | "InsufficientMargin"
+  | "NativeUnits"
+  | "PriceBound"
+  | "InsufficientDepth";
+
+/** One venue leg in a `GET /perps/route-quote` preview (served by the handler; execution.yaml omits the 200 body). */
+export interface PerpRouteQuoteLeg {
+  venue: PerpVenue;
+  native_instrument: string;
+  quote_asset: string;
+  book_time: string;
+  book_age_ms: number;
+  conversion_time: string;
+  usd_per_quote_unit: string;
+  gross_usd: string;
+  vwap_usd: string;
+  worst_price_usd: string;
+  taker_fee_usd: string | null;
+  net_notional_usd: string | null;
+}
+
+/** `GET /perps/route-quote`: indicative USD depth comparison across Hyperliquid and Polymarket Perps. */
+export interface PerpRouteQuote {
+  asset: string;
+  side: PerpSide;
+  base_quantity: string;
+  comparison_asset: string;
+  pricing: string;
+  best_venue: PerpVenue | null;
+  fee_basis: string;
+  best_venue_with_fees: PerpVenue | null;
+  book_time_gap_ms: number | null;
+  book_read_gap_ms: number | null;
+  quotes: PerpRouteQuoteLeg[];
+  excluded: [PerpVenue, PerpRouteQuoteExclusion][];
+  sor_fee_estimate?: ExecutionApiComponents["schemas"]["SorFeeEstimate"] | null;
+}
+
 export interface PerpAccountQuery extends CallOptions {
   /** Default `"0"`, the primary account. */
   account?: string;
@@ -222,6 +285,8 @@ export type PerpVenueInfo = Data["PerpetualVenueCapabilities"];
  * `execution_venue` and `execution_instrument_id` name it in orders. Decimals are exact strings or null.
  */
 export type PerpInstrument = Data["PerpetualInstrument"];
+/** Cross-venue perpetual instruments grouped by shared `base_asset_id`. */
+export type PerpInstrumentMatch = Data["PerpetualInstrumentMatch"];
 /** A venue-live book with market state (mark, oracle, funding). Book prices are per native unit. */
 export type PerpSnapshot = Md["PerpetualSnapshot"];
 export type PerpMarketState = Md["PerpetualMarketState"];
@@ -338,7 +403,7 @@ export class PerpsMarketsClient {
   private readonly md: RestClient<PerpsMarketDataPaths>;
 
   constructor(options: Pick<PerpsOptions, "environment" | "marketDataUrl" | "dataUrl" | "auth" | "fetch"> = {}) {
-    const hosts = PERPS_HOSTS[options.environment ?? "staging"];
+    const hosts = PERPS_HOSTS[options.environment ?? "production"];
     this.data = new RestClient({ baseUrl: options.dataUrl ?? hosts.dataUrl, auth: options.auth, fetch: options.fetch });
     this.md = new RestClient({ baseUrl: options.marketDataUrl ?? hosts.marketDataUrl, auth: options.auth, fetch: options.fetch });
   }
@@ -351,6 +416,11 @@ export class PerpsMarketsClient {
   /** `GET /perpetuals/instruments` (Data API): instruments and their static rules, optionally for one venue. Not paged. */
   instruments(opts: { venue?: PerpMarketVenue } & CallOptions = {}): Promise<PerpInstrument[]> {
     return this.data.request("GET", "/perpetuals/instruments", { query: { venue: opts.venue }, signal: opts.signal });
+  }
+
+  /** `GET /perpetuals/instrument-matches` (Data API): cross-venue perpetual instruments grouped by shared base asset. */
+  instrumentMatches(opts: CallOptions = {}): Promise<PerpInstrumentMatch[]> {
+    return this.data.request("GET", "/perpetuals/instrument-matches", { signal: opts.signal });
   }
 
   /**
@@ -501,7 +571,7 @@ export class PerpsClient {
   private readonly cellClients = new Map<string, Http>();
 
   constructor(options: PerpsOptions = {}) {
-    const hosts = PERPS_HOSTS[options.environment ?? "staging"];
+    const hosts = PERPS_HOSTS[options.environment ?? "production"];
     const fetchImpl = options.fetch ?? ((url, init) => fetch(url, init));
     this.markets = new PerpsMarketsClient(options);
     this.authenticated = Boolean(options.auth);
@@ -587,6 +657,19 @@ export class PerpsClient {
   /** `GET /perps/kalshi/accounts`: the Kalshi Margin subaccount numbers you can trade. */
   kalshiAccounts(opts: CallOptions = {}): Promise<string[]> {
     return this.get("/perps/kalshi/accounts", {}, opts.signal);
+  }
+
+  /** `GET /perps/route-quote`: indicative USD depth comparison across Hyperliquid and Polymarket Perps. Needs `trade:read`. */
+  routeQuote(query: PerpRouteQuoteQuery, opts: CallOptions = {}): Promise<PerpRouteQuote> {
+    return this.get(
+      "/perps/route-quote",
+      {
+        asset: required(query.asset, "asset"),
+        side: query.side,
+        base_quantity: required(query.base_quantity, "base_quantity"),
+      },
+      opts.signal,
+    );
   }
 
   /**
