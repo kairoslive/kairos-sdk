@@ -255,6 +255,9 @@ test("decodes SportsResourceUpdate (0x26), expanded sports snapshot fields, and 
   ] as const;
   const sub = encodeMarketStreamRequest({ type: "subscribe", provider: "sports", contractId: "all", topics });
   assert.equal(sub[0], 0x10);
+  assert.deepEqual([...sub.slice(1)], [
+    ...pbString(1, "all"), ...pbString(2, "sports"), ...topics.flatMap((topic) => pbString(3, topic)),
+  ]);
 });
 
 test("decodes OutcomeOHLC optional persistedRevision/volumeScaled and skips unknown fields of all wire types", () => {

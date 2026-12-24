@@ -273,7 +273,9 @@ test("ExecutionClient routeCancel cancels a resting route and rejects empty ids 
   assert.throws(() => kairos.execution.routeCancel("   "), TypeError);
   assert.equal(calls.length, 0);
 
-  const cancelled = await kairos.execution.routeCancel("route/1");
+  const { signal } = new AbortController();
+  const cancelled = await kairos.execution.routeCancel("route/1", { signal });
+  assert.equal(calls[0].signal, signal);
   assert.deepEqual(cancelled, { route_order_id: "route-1", status: "cancelling" });
   assert.equal(calls[0].method, "POST");
   assert.equal(calls[0].path, "/orders/routes/route%2F1/cancel");
