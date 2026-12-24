@@ -204,19 +204,21 @@ const kairos = createKairos({
 });
 await kairos.wallet.setup(wallet, { venues: ["kalshi"], kalshi: { tradingKeyId, publicKeyPem } });
 await kairos.wallet.order(wallet, { market: "kalshi:KXBTCD-26DEC3117-T100000", outcome: "Yes", side: "buy", price: "0.40", size: "5" });
+await kairos.wallet.cancelAll(wallet, { venue: "kalshi" }); // cancelAll(wallet) without `venue` covers EVM venues only
 ```
 
-- The SDK builds `message` itself, and only for placing or cancelling orders. Any other Kalshi call is refused.
-- Kalshi's signature covers the time, method and path, not the order. For about 25 seconds it would authorize any order on that key. `body` shows what Kairos says it will send, so you can check or log it, but it is not proof. Use a key whose account holds only what you mean to trade.
-- Keep the clock of the machine that signs within 25 seconds of the real time.
-- Without `kalshiSigner`, a routed order that includes Kalshi is refused before the first signature.
+- The SDK builds `message` itself, and only for placing an order in an order action or cancelling in a cancel action. Any other Kalshi call is refused.
+- **Kalshi's signature covers only `<timestampMs><httpMethod><path>` — neither the request body nor the query string.** Kalshi accepts signatures for about 30 seconds (Kairos pre-checks within 25 seconds). Within that window, a compromised server or anyone holding a `POST` signature can place **any** order — any market, side, price, or size — or multiple orders on that key, and a batch `DELETE` signature can cancel any orders on that key. `body` shows what Kairos says it will send, so you can check or log it, but it is not cryptographically bound to the signature. Keep `kalshiSigner` on a trusted backend (never in a browser or app) and isolate funds on a dedicated trading key whose account holds only what you mean to risk.
+- Keep the clock of the machine that signs within 25 seconds of real time.
+- Without `kalshiSigner`, any Kalshi order, Kalshi cancel, or routed order with a Kalshi leg is refused before any signature (`setup` only binds the public key id with an EVM `personal_sign`).
+- To cancel raw Kalshi venue order ids, pass `cancel(wallet, [], { venue: "kalshi", venueOrderIds })`.
 
 ## Split, merge and redeem
 
 `onchain.split`, `merge` and `redeem` work on Polymarket positions without gas. Before signing, the SDK checks that the batch does only that, on that market, for that amount.
 
 - **Splits** may include an unlimited pUSD approval, but only for the two Polymarket contracts that trading needs it for. Any other approval must be for exactly the amount.
-- **Redeeming a V1 market** (a condition id that does not end in `00`) settles the whole position. `amountRaw` must be the full balance of the winning outcome, and any tokens of the other outcome are burned with it. The SDK derives both token ids from the condition id, so tokens of another market cannot be moved.
+- **Redeeming a V1 (CTF) market** settles the whole position. `amountRaw` must be the full balance of the winning outcome, and any tokens of the other outcome are burned with it. The SDK derives both token ids from the condition id, so tokens of another market cannot be moved.
 
 ## Reconcile after an outage
 

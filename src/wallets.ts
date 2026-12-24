@@ -154,10 +154,11 @@ export interface WalletCombo {
 
 export type Action =
   | { type: "login" }
-  | { type: "setup"; venues?: Venue[] }
+  | { type: "setup"; venues?: Venue[]; kalshi?: { tradingKeyId?: string; publicKeyPem?: string } }
   | ({ type: "order" } & Omit<OrderInput, "price" | "size" | "market"> & { market: string; price: string; size: string })
-  | { type: "cancel"; orderIds: string[] }
-  | { type: "cancel"; all: true }
+  | { type: "cancel"; orderIds: string[]; venue?: Venue; venueOrderIds?: string[] }
+  | { type: "cancel"; venueOrderIds: string[]; orderIds?: string[]; venue?: Venue }
+  | { type: "cancel"; all: true; venue?: Venue }
   | ({ type: "routedOrder" } & Omit<RoutedOrderInput, "market" | "size" | "maxPrice" | "limitPrice"> & { market: string; size: string; maxPrice?: string; limitPrice?: string })
   | { type: "comboQuote"; legs: string[]; side: "buy" | "sell"; amount: string }
   | { type: "combo"; legs: string[]; side: "buy" | "sell"; amount: string; maxPrice?: string; minProceeds?: string }
@@ -651,6 +652,7 @@ export class WalletClient {
   private readonly logins = new Map<string, Promise<WalletCredentials>>();
   private readonly heldGrants = new Map<string, Pick<WalletGrant, "id" | "scopes">>();
   private readonly preparedRouteChecks = new WeakMap<object, (step: Step) => void>();
+  private readonly expectedKalshi = new WeakMap<object, KalshiExpected>();
 
   constructor(opts: WalletClientOptions) {
     if (!opts.partnerId === !opts.apiKey) throw new Error("pass either partnerId or apiKey (not both)");
@@ -772,6 +774,7 @@ export class WalletClient {
     const check = (next: Step) => checkRoute(normalized, order, next);
     if (step.status === "needs_signature") check(step);
     this.preparedRouteChecks.set(step, check);
+    this.expectedKalshi.set(step, "order");
     return step;
   }
 
@@ -820,14 +823,25 @@ export class WalletClient {
     return page.combos;
   }
 
-  /** Cancel orders by Kairos `orderId` (up to 100), on any venue. One signature. */
-  cancel(wallet: string, orderIds: string[], opts: CallOptions = {}): Promise<CancelResult> {
-    return this.run<CancelResult>(wallet, { type: "cancel", orderIds }, opts);
+  /**
+   * Cancel orders by Kairos `orderId` (up to 100), on any venue. Pass `venue: "kalshi"` or `venueOrderIds` to cancel
+   * raw Kalshi venue order ids directly. One signature.
+   */
+  cancel(
+    wallet: string,
+    orderIds: string[],
+    opts: { venue?: Venue; venueOrderIds?: string[] } & CallOptions = {},
+  ): Promise<CancelResult> {
+    const venue = opts.venue ? { venue: opts.venue } : {};
+    const action: Action = orderIds.length === 0 && opts.venueOrderIds?.length
+      ? { type: "cancel", venueOrderIds: opts.venueOrderIds, ...venue }
+      : { type: "cancel", orderIds, ...venue, ...(opts.venueOrderIds?.length ? { venueOrderIds: opts.venueOrderIds } : {}) };
+    return this.run<CancelResult>(wallet, action, opts);
   }
 
-  /** Cancel every open order on every venue. One signature. */
-  cancelAll(wallet: string, opts: CallOptions = {}): Promise<CancelResult> {
-    return this.run<CancelResult>(wallet, { type: "cancel", all: true }, opts);
+  /** Cancel every open order across EVM venues, or on a single venue (pass `{ venue: "kalshi" }` for Kalshi). One signature. */
+  cancelAll(wallet: string, opts: { venue?: Venue } & CallOptions = {}): Promise<CancelResult> {
+    return this.run<CancelResult>(wallet, { type: "cancel", all: true, ...(opts.venue ? { venue: opts.venue } : {}) }, opts);
   }
 
   /** Whether the wallet can trade, and what it needs next. `include: "tempo"` adds its USDC.e on Tempo as `fundingSources`. */
@@ -997,6 +1011,7 @@ export class WalletClient {
     }
     const checkStep = moveChecker(quote, wallet, { ...opts, sponsored: !!this.sponsor });
     const step = await this.startAction(wallet, { type: "move", quoteId: quote.quoteId }, opts);
+    this.expectedKalshi.set(step, "none");
     const result = await this.resumeAction(step, { signal: opts.signal, checkStep });
     return { id: step.id, type: step.type, result } as MoveOutcome;
   }
@@ -1087,10 +1102,12 @@ export class WalletClient {
 
   /** Run any action to completion: sign each step with the provider and return the result. */
   async run<R = unknown>(wallet: string, action: Action, opts: RunActionOptions = {}): Promise<R> {
+    if (!this.kalshiSigner && needsKalshiSigner(action)) throw new Error(NO_KALSHI_SIGNER);
     const step = await this.startAction<R>(wallet, action, opts);
     if (action.type === "comboQuote" && step.type !== "comboQuote") {
       throw new ActionFailedError({ ...step, error: "the server returned a different action for the combo quote" });
     }
+    this.expectedKalshi.set(step, expectedKalshiFor(action));
     return this.resumeAction(step, opts);
   }
 
@@ -1106,6 +1123,7 @@ export class WalletClient {
     let step = initial;
     const routed = initial.type === "routed_order";
     const preparedRouteCheck = this.preparedRouteChecks.get(initial);
+    const expectedKalshi = this.expectedKalshi.get(initial);
     let plan = initial.route && JSON.stringify(initial.route);
     let approved = false;
     // An answer that got no clean reply, re-sent instead of prompting the wallet again if the same request is still open.
@@ -1124,6 +1142,12 @@ export class WalletClient {
           throw new ActionFailedError(step);
         case "needs_signature": {
           if (step.type === "comboQuote") throw new ActionFailedError({ ...step, error: "a combo quote cannot ask for a signature" });
+          if (isKalshi(step) && (step.id !== initial.id || step.type !== initial.type)) {
+            throw new SafetyCheckError(`refusing to sign ${step.type} ${step.id}: the server changed the action`, step);
+          }
+          if (isKalshi(step) && expectedKalshi === "none") {
+            throw new SafetyCheckError(`refusing to sign ${step.type} ${step.id}: this action cannot ask for a Kalshi signature`, step);
+          }
           if (routed) {
             if (!step.route || (plan && JSON.stringify(step.route) !== plan)) throw new ActionFailedError({ ...step, error: "the routed plan changed" });
             plan ??= JSON.stringify(step.route);
@@ -1134,10 +1158,13 @@ export class WalletClient {
               signal?.throwIfAborted();
             }
           }
+          if (!this.kalshiSigner && step.venue === "kalshi" && (step.type === "order" || step.type === "cancel" || step.type === "routed_order")) {
+            throw new ActionFailedError({ ...step, error: NO_KALSHI_SIGNER });
+          }
           if (!step.request) throw new ActionFailedError({ ...step, error: "step has no signing request" });
           const key = JSON.stringify(step.request);
           // Kalshi signatures go stale within seconds, so an old one is made again rather than re-sent.
-          let answer = retry?.request === key && !(isKalshi(step) && Date.now() - retry.at > KALSHI_RESEND_MS) ? retry.answer : undefined;
+          let answer = retry?.request === key && !(isKalshi(step) && Math.abs(Date.now() - retry.at) >= KALSHI_RESEND_MS) ? retry.answer : undefined;
           const retryAt = retry?.at ?? 0;
           retry = undefined;
           const signedAt = answer ? retryAt : Date.now();
@@ -1151,7 +1178,7 @@ export class WalletClient {
             this.onStep?.(step);
             const open = step;
             answer = isKalshi(open)
-              ? await this.kalshiAnswer(open)
+              ? await this.kalshiAnswer(open, expectedKalshi)
               : this.sponsor && sendsTransactions(open.request!.method)
               ? await this.sponsored(open, this.sponsor, signal)
               : await onChain(this.provider, open.chainId, () => this.answer(open, signal), signal, { signatureOnly: signsOnly(open.request!.method) });
@@ -1170,6 +1197,7 @@ export class WalletClient {
           break;
         }
         case "working": {
+          retry = undefined;
           const now = Date.now();
           if (now > deadline) throw new ActionFailedError({ ...step, error: "timed out waiting for the action", errorCode: timeoutCode(step) });
           const wait = step.holdUntilMs && step.holdUntilMs > now ? Math.max(MIN_HOLD_WAIT_MS, step.holdUntilMs - now) : this.pollIntervalMs;
@@ -1183,12 +1211,12 @@ export class WalletClient {
     }
   }
 
-  private async kalshiAnswer(step: Step): Promise<ActionAnswer> {
+  private async kalshiAnswer(step: Step, expected?: KalshiExpected): Promise<ActionAnswer> {
     if (!this.kalshiSigner) throw new ActionFailedError({ ...step, error: NO_KALSHI_SIGNER });
-    const request = kalshiRequest(step);
+    const request = kalshiRequest(step, expected);
     const timestampMs = String(Date.now());
     const signature = await this.kalshiSigner({ ...request, message: `${timestampMs}${request.httpMethod}${request.path}` });
-    if (typeof signature !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) throw new Error("kalshiSigner must return a base64 signature");
+    if (typeof signature !== "string" || !isBase64(signature)) throw new Error("kalshiSigner must return a base64 signature");
     return { kalshiSignature: { timestampMs, signature } };
   }
 
@@ -1356,18 +1384,60 @@ function checkRoute(wallet: string, order: RoutedOrderInput, step: Step): void {
 /** What each venue may ask the wallet to sign for a leg. Setup is left out: `setup` is where the wallet agrees to it. */
 const NO_KALSHI_SIGNER = "Kalshi orders are signed with your Kalshi trading key: pass `kalshiSigner`";
 const KALSHI_ORDERS = "/trade-api/v2/portfolio/events/orders";
-/** Kalshi accepts a signature for about 25 seconds. */
+/** Kairos checks signatures within 25 s (Kalshi rejects older than ~30 s); re-sign once older than 15 s. */
 const KALSHI_RESEND_MS = 15_000;
 const isKalshi = (step: Step) => step.request?.method === "kalshi_sign_request";
+type KalshiExpected = "order" | "cancel" | "none";
 
-/** The call a Kalshi step asks for: placing an order, or cancelling when the action is a cancel. Never any other endpoint. */
-function kalshiRequest(step: Step): Omit<KalshiSignRequest, "message"> {
-  const p = step.request!.params as unknown as Partial<Record<string, unknown>> | undefined;
+function isKalshiVenue(venue: string | undefined): boolean {
+  const v = venue?.trim().toLowerCase();
+  return v === "kalshi" || v === "kalshi_offchain";
+}
+
+function isKalshiMarket(market: string): boolean {
+  const sep = market.indexOf(":");
+  return sep > 0 && isKalshiVenue(market.slice(0, sep));
+}
+
+function needsKalshiSigner(action: Action): boolean {
+  if (action.type === "order") return isKalshiMarket(action.market);
+  if (action.type === "cancel") {
+    const venueOrderIds = "venueOrderIds" in action ? action.venueOrderIds : undefined;
+    return isKalshiVenue(action.venue) || (venueOrderIds?.length ?? 0) > 0;
+  }
+  return false;
+}
+
+function expectedKalshiFor(action: Action): KalshiExpected {
+  if (action.type === "order") return isKalshiMarket(action.market) ? "order" : "none";
+  if (action.type === "routedOrder") return "order";
+  if (action.type === "cancel") {
+    const venueOrderIds = "venueOrderIds" in action ? action.venueOrderIds : undefined;
+    if (isKalshiVenue(action.venue) || (venueOrderIds?.length ?? 0) > 0) return "cancel";
+    if (action.venue !== undefined && action.venue.trim() !== "") return "none";
+    if ("all" in action && action.all) return "none";
+    return "cancel";
+  }
+  return "none";
+}
+
+function isBase64(value: string): boolean {
+  return value.length > 0 && value.length % 4 === 0 && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value);
+}
+
+/** The call a Kalshi step asks for: placing an order in an order action, or cancelling in a cancel action. Never any other endpoint. */
+function kalshiRequest(step: Step, expected?: KalshiExpected): Omit<KalshiSignRequest, "message"> {
+  const raw = step.request!.params as unknown;
+  const p = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
   const { accessKey, httpMethod, path, body, query } = p ?? {};
-  const allowed = step.type === "cancel"
+  const isOrder = (step.type === "order" || step.type === "routed_order") && (expected === undefined || expected === "order");
+  const isCancel = step.type === "cancel" && (expected === undefined || expected === "cancel");
+  const allowed = isCancel
     ? httpMethod === "DELETE" && typeof path === "string" && path.startsWith(`${KALSHI_ORDERS}/`) && /^[A-Za-z0-9_-]+$/.test(path.slice(KALSHI_ORDERS.length + 1))
-    : httpMethod === "POST" && path === KALSHI_ORDERS;
-  if (!allowed || typeof accessKey !== "string" || !accessKey || p?.canonicalTemplate !== `{timestampMs}${httpMethod}${path}`) {
+    : isOrder
+      ? httpMethod === "POST" && path === KALSHI_ORDERS
+      : false;
+  if (!allowed || typeof accessKey !== "string" || !accessKey.trim() || p?.canonicalTemplate !== `{timestampMs}${httpMethod}${path}`) {
     throw new SafetyCheckError(`refusing to sign ${step.type} ${step.id}: it is not a Kalshi order or cancel`, step);
   }
   return { accessKey, httpMethod: httpMethod as "POST" | "DELETE", path: path as string, ...(body !== undefined ? { body } : {}), ...(query !== undefined ? { query } : {}) };
@@ -1387,19 +1457,21 @@ function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, s
     const p = req.params as unknown as Record<string, unknown> | undefined;
     const body = p?.body as Record<string, unknown> | undefined;
     const path = p?.path;
-    const expectedTicker = leg.market.replace(/^kalshi:/i, "");
+    const expectedTicker = isKalshiMarket(leg.market) ? leg.market.slice(leg.market.indexOf(":") + 1).trim() : "";
     const outcome = leg.outcome.trim().toLowerCase();
     const expectedSide = outcome === "yes" ? (side === "buy" ? "bid" : "ask") : outcome === "no" ? (side === "buy" ? "ask" : "bid") : undefined;
     const expectedTif = leg.timeInForce === "FOK" ? "fill_or_kill" : leg.timeInForce === "IOC" || leg.timeInForce === "FAK" ? "immediate_or_cancel" : "good_till_canceled";
     const ok =
       req.method === "kalshi_sign_request" &&
       !!p && typeof p === "object" && !Array.isArray(p) &&
+      typeof p.accessKey === "string" && p.accessKey.trim().length > 0 &&
       p.httpMethod === "POST" &&
-      path === "/trade-api/v2/portfolio/events/orders" &&
+      path === KALSHI_ORDERS &&
       p.canonicalTemplate === `{timestampMs}POST${path}` &&
       !!body && typeof body === "object" && !Array.isArray(body) &&
+      expectedTicker.length > 0 &&
       typeof body.ticker === "string" && body.ticker.toLowerCase() === expectedTicker.toLowerCase() &&
-      (expectedSide ? body.side === expectedSide : body.side === "bid" || body.side === "ask") &&
+      expectedSide !== undefined && body.side === expectedSide &&
       body.time_in_force === expectedTif &&
       (leg.postOnly ? body.post_only === true : body.post_only === undefined || body.post_only === false) &&
       (leg.timeInForce === "GTD" ? body.expiration_time === leg.expiresAt : body.expiration_time === undefined || body.expiration_time === null);
@@ -1410,9 +1482,7 @@ function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, s
     const legPrice = units(leg.price, 18);
     const priceOk = outcome === "yes"
       ? (side === "buy" ? price <= legPrice : price >= legPrice)
-      : outcome === "no"
-        ? (side === "buy" ? price >= 10n ** 18n - legPrice : price <= 10n ** 18n - legPrice)
-        : price > 0n && price < 10n ** 18n;
+      : (side === "buy" ? price >= 10n ** 18n - legPrice : price <= 10n ** 18n - legPrice);
     if (!(price > 0n && price < 10n ** 18n && priceOk)) refuse("the Kalshi order price breaks the planned leg");
     return;
   }

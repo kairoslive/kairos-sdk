@@ -357,9 +357,14 @@ const encodeWords = (sel: string, ...words: bigint[]) => sel + words.map((v) => 
  * A V1 redemption: approve the adapter, move the exact balances of this market's two tokens to it, redeem. Returns the
  * tokens that leave, or why it is not that. The token ids are derived here, so no other market's tokens can be moved.
  */
-function checkV1Redeem(calls: OnchainCall[], body: PrepareBody): { tokenId: string; amountRaw: string }[] | string {
+function checkV1Redeem(calls: OnchainCall[], body: PrepareBody): { leaving: { tokenId: string; amountRaw: string }[]; maxPayout: bigint } | string {
+  if (
+    calls.length !== 3 ||
+    calls.some((c) => !c || c.value !== "0" || typeof c.target !== "string" || typeof c.data !== "string" || !/^0x([0-9a-f]{2})+$/.test(c.data.toLowerCase()))
+  ) {
+    return "the batch is not a V1 redemption";
+  }
   const [approval, pin, redeem] = calls.map((c) => ({ target: c.target.toLowerCase(), data: c.data.toLowerCase() }));
-  if (calls.length !== 3 || calls.some((c) => c.value !== "0")) return "the batch is not a V1 redemption";
   const adapter = redeem.target;
   if (!Object.hasOwn(V1_COLLATERAL, adapter)) return "the batch redeems through another contract";
   const condition = body.market.toLowerCase().replace(/^polymarket:/, "");
@@ -371,7 +376,10 @@ function checkV1Redeem(calls: OnchainCall[], body: PrepareBody): { tokenId: stri
   const transfer = encodeWords(SAFE_BATCH_TRANSFER, BigInt(body.account), BigInt(adapter), 160n, 256n, 352n, 2n, ids[0], ids[1], 2n, balances[0], balances[1], 0n);
   if (pin.target !== CONDITIONAL_TOKENS_LOWER || pin.data !== transfer) return "the batch moves other tokens";
   if (redeem.data !== encodeWords(REDEEM_POSITIONS, BigInt(PUSD_LOWER), 0n, BigInt(condition), 128n, 2n, 1n, 2n)) return "the batch redeems something else";
-  return ids.map((id, i) => ({ tokenId: id.toString(), amountRaw: balances[i]!.toString() })).filter((t) => t.amountRaw !== "0");
+  return {
+    leaving: ids.map((id, i) => ({ tokenId: id.toString(), amountRaw: balances[i]!.toString() })).filter((t) => t.amountRaw !== "0"),
+    maxPayout: balances[0] + balances[1],
+  };
 }
 
 /** The 32-byte argument word `i` of calldata, as a bigint. */
@@ -434,12 +442,25 @@ function checkPrepared(view: OnchainIntentView, body: PrepareBody): void {
   const batchDeadline = Date.parse(t.batch.deadline);
   if (!(executeBefore > Date.now() && batchDeadline === executeBefore && executeBefore <= Date.parse(body.executeBefore))) refuse("its deadline differs from the requested deadline");
   if (JSON.stringify(t.dependencies.map((d) => d.intentId)) !== JSON.stringify(body.dependencies)) refuse("its prerequisites differ");
-  const debits = t.effects.filter((e) => e.direction === "debit");
+  const debits = t.effects.filter((e) => e?.direction === "debit");
   if (body.operation === "redeem" && t.batch.calls.length === 3) {
-    const leaving = checkV1Redeem(t.batch.calls, body);
-    if (typeof leaving === "string") return refuse(leaving);
-    const named = debits.map((e) => (e.token.kind === "erc1155" && lc(e.token.contract) === CONDITIONAL_TOKENS_LOWER ? `${e.token.tokenId}:${e.amountRaw}` : "other"));
-    if (JSON.stringify(named) !== JSON.stringify(leaving.map((l) => `${l.tokenId}:${l.amountRaw}`))) refuse("its effects differ from the tokens it moves");
+    const v1 = checkV1Redeem(t.batch.calls, body);
+    if (typeof v1 === "string") return refuse(v1);
+    const credits = t.effects.filter((e) => e?.direction === "credit");
+    const credit = credits.length === 1 ? credits[0] : undefined;
+    const payout = typeof credit?.amountRaw === "string" && /^[1-9][0-9]*$/.test(credit.amountRaw) ? BigInt(credit.amountRaw) : undefined;
+    if (
+      t.effects.length !== debits.length + credits.length ||
+      !credit ||
+      credit.token?.kind !== "erc20" ||
+      lc(credit.token.contract) !== PUSD_LOWER ||
+      payout === undefined ||
+      payout > v1.maxPayout
+    ) {
+      refuse("its effects do not pay pUSD for this redemption");
+    }
+    const named = debits.map((e) => (e?.token?.kind === "erc1155" && lc(e.token.contract) === CONDITIONAL_TOKENS_LOWER ? `${e.token.tokenId}:${e.amountRaw}` : "other"));
+    if (JSON.stringify(named) !== JSON.stringify(v1.leaving.map((l) => `${l.tokenId}:${l.amountRaw}`))) refuse("its effects differ from the tokens it moves");
   } else {
     if (!debits.length || debits.some((e) => e.amountRaw !== body.amountRaw)) refuse("it debits a different amount");
     const calls = checkCalls(t.batch.calls, body);

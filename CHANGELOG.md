@@ -10,6 +10,7 @@
 - `FeeSettlementRequiredError.assetKey`, `owedRaw` and `thresholdRaw` can be undefined: some partners are billed one USD total, reported as `unifiedOwedMicroUsd` and `thresholdMicroUsd`.
 - `FeeSettlement.venue` can be null, and `refunded` is a new final status.
 - The exported `WalletContext` type has a new `loginRequest` member.
+- The exported `Venue` union includes `"kalshi"`. Callers using exhaustive `Record<Venue, ...>` maps or switches on `Venue` must handle `"kalshi"`, and `Step.request.params` for `kalshi_sign_request` is an object rather than an array.
 - `DataPaths` no longer has four sports fixture paths that are not part of the published API. Use `sdk.data.sportsResources` or the `sports.*` stream topics.
 
 ### Added
@@ -20,7 +21,7 @@
 - Tempo USDC.e as a funding source: `wallet.status(wallet, { include: "tempo" })`, `wallet.approveTempo` and `TempoApprovalRequiredError`.
 - `wallet.routedOrder` sells as well as buys, and takes `limitPrice`, `postOnly`, `expiresAt`, `GTC` and `GTD`. `wallet.routeQuote` prices the same input without placing anything.
 - `wallet.tradePlans.prepareRouted` and `runPrepared`: a routed buy whose plans can each bridge from up to two sources.
-- Kalshi on `/v3`: `kalshiSigner` signs orders, cancels and routed legs with your own Kalshi trading key, and `wallet.setup` takes `kalshi: { tradingKeyId, publicKeyPem }`. Adds `KalshiSignRequest`, and `Venue` includes `"kalshi"`.
+- Kalshi on `/v3`: `kalshiSigner` signs orders, cancels and routed legs with your own Kalshi trading key; `wallet.setup` takes `kalshi: { tradingKeyId, publicKeyPem }`; `wallet.cancel` accepts `venue` and `venueOrderIds`; and `wallet.cancelAll` accepts `{ venue: "kalshi" }`. Adds `KalshiSignRequest`, and `Venue` includes `"kalshi"`.
 - `onchain.redeem` works on Polymarket V1 markets. It redeems the whole position, and checks that only this market's tokens move.
 - `wallet.orderRecovery` and `orderRecoveryPage`: every Polymarket order and fill recorded in a past window.
 - `fees.settle` pays a USD fee total on a chosen rail (`{ rail }`), with an optional `maxUsd`.
