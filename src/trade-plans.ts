@@ -471,7 +471,8 @@ export class TradePlansClient {
   /**
    * Prepare, check, sign, execute and wait. Before anything is signed it refuses (with `SafetyCheckError`) a plan whose
    * wallet, order, funding, deadlines or budget differ from the request, beyond what the server may rewrite: the outcome's
-   * canonical name (on Hyperliquid, its coin), and Predict.fun GTC becoming GTD bounded by the venue session.
+   * canonical name (on Hyperliquid, its coin), Predict.fun GTC becoming GTD bounded by the venue session, and the size of an
+   * immediate Polymarket buy, cut to the most shares that cost whole cents (`plan.order.size` has what was ordered).
    * Client-owned funding is refused; use `prepare`/`answer`/`report` for it. Returns the final plan: check `status`.
    */
   async run(input: TradePlanInput, opts: RunTradePlanOptions = {}): Promise<TradePlan> {
@@ -789,6 +790,20 @@ function expectedOutcomeToken(input: Pick<TradePlanInput["order"], "market" | "o
   if (outcomes?.length && !tokens.length && explicit === undefined) throw new Error("requested outcome is absent from the market metadata");
   return pinned;
 }
+
+/** What the server orders for an immediate Polymarket buy: the most shares, at or below `size`, that cost whole cents. */
+function wholeCentSize({ side, timeInForce, price, size }: ApprovedTerms["order"]): string | undefined {
+  if (side !== "buy" || !["FOK", "FAK", "IOC"].includes(timeInForce)) return undefined;
+  // k hundredths of a share at a/scale cost k·a/scale cents, whole when k is a multiple of scale/gcd(a, scale).
+  const scale = 10n ** BigInt((price.split(".")[1] ?? "").length);
+  let [gcd, rest] = [BigInt(price.replace(".", "")), scale];
+  while (rest) [gcd, rest] = [rest, gcd % rest];
+  const step = scale / gcd;
+  const [whole, fraction = ""] = size.split(".");
+  const lots = (BigInt(whole + fraction.slice(0, 2).padEnd(2, "0")) / step) * step;
+  return lots ? `${lots / 100n}.${String(lots % 100n).padStart(2, "0")}`.replace(/\.?0+$/, "") : undefined;
+}
+
 /** Refuse a prepared plan that is not what was approved, before anything is signed. Returns deposits only the caller can vouch for. */
 function checkPrepared(plan: TradePlan, body: ApprovedTerms, opts: SignTradePlanOptions, tokenId?: bigint): BridgeDeposit[] {
   const refuse: Refuse = (why) => {
@@ -810,7 +825,7 @@ function checkPrepared(plan: TradePlan, body: ApprovedTerms, opts: SignTradePlan
   if (!same(got.market, want.market)) refuse(`market changed to ${got.market}`);
   if (got.side !== want.side) refuse(`side changed to ${got.side}`);
   if (got.price !== want.price) refuse(`price changed to ${got.price}`);
-  if (got.size !== want.size) refuse(`size changed to ${got.size}`);
+  if (got.size !== want.size && !(venue === "polymarket" && got.size === wholeCentSize(want))) refuse(`size changed to ${got.size}`);
   if (got.postOnly !== want.postOnly) refuse("postOnly changed");
   if (want.clientOrderId !== undefined && got.clientOrderId !== want.clientOrderId) refuse("clientOrderId changed");
   const outcomeOk = typeof got.outcome === "string" && (got.outcome.trim().toLowerCase() === want.outcome.trim().toLowerCase() || (plan.venue === "hyperliquid" && /^#\d+$/.test(got.outcome)));

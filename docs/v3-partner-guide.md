@@ -116,6 +116,9 @@ await sdk.wallet.routedOrder(wallet, {
 
 Default `timeInForce` is `FAK`. `GTC` and `GTD` need `limitPrice`; `postOnly` needs one of them. The SDK refuses a plan that breaks your price, size, side or expiry before the wallet signs. `routeQuote` prices the same input without placing anything.
 
+- A venue that is not set up is left out of the plan: see `route.notes`. If its setup lapses while the route runs, that leg throws `SafetyCheckError` instead of signing setup. Run `setup`, read `orders` for any leg already placed, then route what is left.
+- Pass `resumeAction` the same step object `prepareRoutedOrder` returned. A copy, or a step read by id in another process, is not checked against your order unless you pass `checkStep`.
+
 ## Buy with balances held elsewhere
 
 `tradePlans.prepareRouted` routes a buy and bridges what each venue is short of, from the balances you list. Each source carries the user's own cap.
@@ -142,6 +145,7 @@ for (const { index, plan } of legs) {
 - A plan may bridge from two sources at once (`plan.funding` and `plan.secondFunding`). Both must be on your list, within their caps, and pass the same checks. The order is placed once both arrive; if one does not, what arrived stays in `plan.tradingWallet`.
 - A leg with `status: "waiting_for_prior_funding"` gets its plan when you call `prepareRouted` again with the same input and `idempotencyKey`.
 - USDT on BNB Chain is sent by the wallet's own transactions. `runPrepared` refuses those plans: use `answer`, `execute` and `report`.
+- An immediate Polymarket buy costs whole cents, so its plan may order slightly fewer shares than its leg: `plan.order.size` has the size.
 - `completed` means a resting order is on the venue, or an immediate one filled at least partly: read `execution.filledSize`.
 
 ## Trading fees

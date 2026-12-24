@@ -1070,7 +1070,11 @@ export class WalletClient {
     return this.resumeAction(step, opts);
   }
 
-  /** Continue a prepared action. Supply the originally reviewed step to detect any plan changes. */
+  /**
+   * Continue a prepared action. Supply the originally reviewed step to detect any plan changes. A routed order is checked
+   * against what you asked for only when `initial` is the very object `prepareRoutedOrder` returned: a copy, or a step read
+   * by id in another process, is signed as the server sends it unless you pass `checkStep`.
+   */
   async resumeAction<R = unknown>(initial: Step<R>, opts: RunActionOptions = {}): Promise<R> {
     const signal = this.signalFor(opts);
     const deadline = Date.now() + this.timeoutMs;
@@ -1217,6 +1221,8 @@ const ZERO_ADDRESS = "0x" + "00".repeat(20);
 const ZERO_BYTES32 = "0x" + "00".repeat(32);
 const UINT64_LIMIT = 1n << 64n;
 const UINT256_LIMIT = 1n << 256n;
+// One millionth, at 18 decimals: the precision a plan's `effectiveLimit` is rounded to.
+const EFFECTIVE_STEP = 10n ** 12n;
 const ROUTED_TIFS = new Set(["FAK", "IOC", "GTC", "GTD"]);
 const HYPERLIQUID_USD_TRANSFER_TYPES: TypeTable = {
   EIP712Domain: CONTRACT_DOMAIN,
@@ -1258,7 +1264,8 @@ function checkRoute(wallet: string, order: RoutedOrderInput, step: Step): void {
       if (side === "buy" ? price > maxBound : price < maxBound) refuse(`its ${leg.venue} order at ${leg.price} breaks your limit ${order.maxPrice}`);
       if (leg.effectiveLimit !== undefined && leg.effectiveLimit !== null) {
         const effective = safeRouteUnits(leg.effectiveLimit, 18, "leg effectiveLimit", refuse);
-        if (side === "buy" ? effective > maxBound : effective < maxBound) {
+        const shownBound = ((side === "buy" ? maxBound + EFFECTIVE_STEP - 1n : maxBound) / EFFECTIVE_STEP) * EFFECTIVE_STEP;
+        if (side === "buy" ? effective > shownBound : effective < shownBound) {
           refuse(`its ${leg.venue} effective price ${leg.effectiveLimit} breaks your maxPrice ${order.maxPrice}`);
         }
       }
@@ -1307,6 +1314,13 @@ function checkRoute(wallet: string, order: RoutedOrderInput, step: Step): void {
   checkRoutedStepRequest(wallet, side, activeLeg, step, refuse);
 }
 
+/** What each venue may ask the wallet to sign for a leg. Setup is left out: `setup` is where the wallet agrees to it. */
+const LEG_REQUESTS: Record<string, readonly string[]> = {
+  polymarket: ["Order", "TypedDataSign"],
+  predictfun: ["Order"],
+  hyperliquid: ["PlaceOrder", "HyperliquidTransaction:UsdClassTransfer"],
+};
+
 /** Verify the wallet signing request matches the active planned leg on its venue, never an arbitrary transaction or permit. */
 function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, step: Step, refuse: (why: string) => never): void {
   const req = step.request!;
@@ -1345,8 +1359,12 @@ function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, s
     return;
   }
 
+  if (!Object.hasOwn(LEG_REQUESTS, venue)) refuse(`unsupported routed order venue ${venue}`);
   const doc = typedDoc(req);
-  if (!doc || !sameHex(req.params[0], wallet)) refuse(`it asks this wallet for an unexpected request (${req.method})`);
+  if (!doc || !LEG_REQUESTS[venue].includes(String(doc.primaryType))) {
+    return refuse(`${venue} asks for ${String(doc?.primaryType ?? req.method)}, not the planned order; if the wallet's setup there has lapsed, run \`setup\` and route again`);
+  }
+  if (!sameHex(req.params[0], wallet)) refuse("it asks another wallet to sign");
   const domain = doc.domain ?? {};
   const m = doc.message ?? {};
   const chainId = uintValue(domain.chainId);
@@ -1407,7 +1425,8 @@ function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, s
       !sameHex(m.maker, wallet) || !sameHex(m.signer, wallet) || uintValue(m.taker) !== 0n || uintValue(m.signatureType) !== 0n ||
       asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || uintValue(m.side) !== (side === "buy" ? 0n : 1n) ||
       !maker || !taker || fee === undefined || fee > 10000n || expiration === undefined ||
-      (typeof leg.expiresAt === "number" && expiration !== BigInt(leg.expiresAt))) {
+      // The order ends with the venue session when that is sooner than the plan says; 0 would never end.
+      (typeof leg.expiresAt === "number" && (expiration === 0n || expiration > BigInt(leg.expiresAt)))) {
       refuse("the Predict.fun order does not match this wallet and planned leg");
     }
     const legSize18 = units(leg.size, 18);
@@ -1451,10 +1470,8 @@ function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, s
       if (!ok) refuse("the Hyperliquid perps-to-spot transfer is invalid or exceeds the planned leg");
       return;
     }
-    refuse(`unexpected Hyperliquid signing request ${String(doc.primaryType)}`);
+    refuse("a sell needs no Hyperliquid transfer");
   }
-
-  refuse(`unsupported routed order venue ${venue}`);
 }
 
 function isBusy(e: unknown): boolean {

@@ -710,6 +710,41 @@ test("tradePlans.prepareRouted: sends the approved balances and limits under the
   await assert.rejects(plans.prepareRouted({ ...input, funding: { ...SPOT, sourceToken: TEMPO_USDCE } }), /USDC token id/);
 });
 
+test("tradePlans: takes an immediate Polymarket buy cut to whole cents, and no other size", async () => {
+  // The server orders the most shares, at or below the size asked for, that cost whole cents at the limit price.
+  const resize = (size: string) => (p: TradePlan) => {
+    p.order.size = size;
+    const notional = (units(p.order.price, 6) * units(size, 6)) / 1_000_000n;
+    p.tradeBudget.notionalRaw = notional.toString();
+    p.tradeBudget.maxDebitRaw = (notional + BigInt(p.tradeBudget.maxCollateralFeeRaw)).toString();
+  };
+  const attempt = async (order: Partial<TradePlanInput["order"]>, size: string) => {
+    const { impl } = planServer(resize(size));
+    return clientWith(impl).run({ wallet: CHECKSUMMED, order: { market: MARKET, outcome: "yes", price: "0.57", size: "32.54", timeInForce: "FAK", ...order } })
+      .then((p) => p.order.size, (e: unknown) => (e instanceof SafetyCheckError ? e.message.replace(/.*: /, "") : String(e)));
+  };
+  const cut: [price: string, size: string, ordered: string][] = [
+    ["0.57", "32.54", "32"], ["0.279", "12", "10"], ["0.28", "5.1", "5"], ["0.64", "7.81", "7.75"], ["0.5", "45.91", "45.9"], ["0.125", "5", "4.96"], ["0.33", "303.04", "303"], ["0.57", "32", "32"],
+  ];
+  for (const [price, size, ordered] of cut) {
+    for (const timeInForce of ["FAK", "FOK", "IOC"] as const) assert.equal(await attempt({ price, size, timeInForce }, ordered), ordered, `${size} at ${price}`);
+  }
+  for (const [what, order, size] of [
+    ["fewer shares than whole cents allow", {}, "31"],
+    ["more shares", {}, "33"],
+    ["a resting order", { timeInForce: "GTC" }, "32"],
+    ["a sell", { side: "sell", price: "0.5" }, "32"],
+    ["another venue", { market: "predictfun:1027194" }, "32"],
+    ["a size under one step", { price: "0.279", size: "5" }, "0"],
+  ] as [string, Partial<TradePlanInput["order"]>, string][]) assert.equal(await attempt(order, size), `size changed to ${size}`, what);
+  // A routed leg goes in as it stands: its own size, and the plan's cut one.
+  const plan = planFor({ wallet: W, order: { market: MARKET, outcome: "Yes", side: "buy", price: "0.57", size: "32.54", timeInForce: "FAK", postOnly: false, clientOrderId: "r:polymarket" }, tradeSubmitBefore: DEADLINE }, resize("32"));
+  const routeLeg = { venue: "polymarket", role: "taker", market: MARKET, outcome: "Yes", price: "0.57", size: "32.54", delivered: "32.54", timeInForce: "FAK", postOnly: false, expiresAt: null, clientOrderId: "r:polymarket" };
+  const signed: string[] = [];
+  await clientWith(execServer().impl).runPrepared(plan, { wallet: W, order: routeLeg, tradeSubmitBefore: DEADLINE }, { onSign: (r) => signed.push(r.id) });
+  assert.deepEqual(signed, ["plan", "trade"]);
+});
+
 test("tradePlans.run: accepts Polymarket direct-holder buys and sells when tradingWallet is the wallet itself", async () => {
   const directDoc = (p: TradePlan) => {
     const wrapped = tradeDoc(p) as { domain: Record<string, unknown>; types: Record<string, unknown>; message: { contents: Record<string, unknown> } };

@@ -191,7 +191,14 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
   const within = (amount: bigint, decimals: number) => amount > 0n && (amount - 1n) * 10n ** BigInt(18 - decimals) < cap;
 
   if (!Number.isSafeInteger(quote.expiresAtMs) || quote.expiresAtMs <= 0) refuse("its quote deadline is malformed");
-  const until = BigInt(Math.floor(quote.expiresAtMs / 1000)) + PERMIT_GRACE_SECONDS;
+  const quoteUntil = BigInt(Math.floor(quote.expiresAtMs / 1000)) + PERMIT_GRACE_SECONDS;
+  const type = actionType(from, to);
+  const twoHops = type === "move" && [from, to].includes("polymarket_perps");
+  // The server prepares a second hop once the first lands, however long after the quote that is.
+  const until = () => {
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    return twoHops && now > quoteUntil ? now : quoteUntil;
+  };
 
   // Collateral leaving Polymarket Perps for another venue is bridged from the wallet's pUSD.
   const source = SOURCES[from === "polymarket_perps" ? "polymarket" : from];
@@ -211,11 +218,12 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
     chainId: source.chainId,
     token: source.token,
     allows: (amount) => within(amount, source.decimals),
-    until,
+    get until() {
+      return until();
+    },
     ...(!opts.sponsored ? { maxGas } : {}),
   };
   const bridge = spend && new BridgeCheck(spend, refuse);
-  const type = actionType(from, to);
   const asked = new Set<string>();
   const done = new Set<string>();
   const once = (part: string) => {
@@ -225,7 +233,7 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
 
   const perpDeposit = (doc: TypedDoc) => {
     const { holder, deadline, calls } = batchCalls(doc, refuse);
-    if (deadline > until + BATCH_DEADLINE_GRACE_SECONDS) refuse("the Perps deposit outlives the quote");
+    if (deadline > until() + BATCH_DEADLINE_GRACE_SECONDS) refuse("the Perps deposit outlives the quote");
     const amount = calls.length === 2 && /^0x[0-9a-fA-F]{200}$/.test(calls[1].data) ? BigInt("0x" + calls[1].data.slice(74, 138)) : 0n;
     const ok =
       depositWalletsOf(wallet).includes(holder) && amount > 0n &&
@@ -256,7 +264,7 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
   };
   const withdraw = (doc: TypedDoc) => {
     const { holder, deadline, calls } = batchCalls(doc, refuse);
-    if (deadline > until + BATCH_DEADLINE_GRACE_SECONDS) refuse("the withdrawal outlives the quote");
+    if (deadline > until() + BATCH_DEADLINE_GRACE_SECONDS) refuse("the withdrawal outlives the quote");
     const amount = exactUnits(request.amount, 6);
     if (amount === undefined || !depositWalletsOf(wallet).includes(holder)) return refuse("it withdraws from another wallet");
     const want = assetOf(request.to) === "usdce"

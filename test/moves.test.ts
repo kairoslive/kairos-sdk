@@ -250,3 +250,29 @@ test("move: enforces gas caps on zero/unquoted gas, bounds hop-2 deposits, caps 
   }
 });
 
+test("move: a second hop may be prepared long after the quote, with a deadline of its own", async () => {
+  const now = Math.floor(Date.now() / 1000);
+  const quote = { expiresAtMs: (now - 3600) * 1000 };
+  const intoPerps = input("hyperliquid/USDC", "polymarket_perps/pUSD");
+  const outOfPerps = input("polymarket_perps/pUSD", "predictfun/USDT");
+  const perps = (deadline: number) => sign(batchDoc(HOLDER, [{ target: PUSD, data: encode("approve", PERPS, 24870000n) }, { target: PERPS, data: encode("deposit", PUSD, 24870000n, W) }], String(deadline)));
+  const bridge = (deadline: number) => sign(batchDoc(HOLDER, [{ target: PUSD, data: encode("transfer", SINGLE_USE, 25000000n) }], String(deadline)));
+  const firstIn = hyperDocs(W, "25").map(sign);
+  const firstOut = [sign(perpWithdrawDoc(W, HOLDER, "25000000"))];
+  const move = { approveDeposit: () => true };
+  // The server's own windows from the moment hop 2 opens: 20 minutes for the deposit, 2 + 9 for the bridge.
+  for (const [request, requests] of [[intoPerps, [...firstIn, perps(now + 1200)]], [outOfPerps, [...firstOut, bridge(now + 660)]]] as [MoveQuoteInput, Request[]][]) {
+    const { result, asked } = await runMove(request, requests, { quote, move });
+    assert.equal((await result).type, "move");
+    assert.equal(asked(), requests.length);
+  }
+  for (const [what, request, requests, type] of [
+    ["an endless Perps deposit", intoPerps, [...firstIn, perps(4102444800)], "move"],
+    ["an endless bridge batch", outOfPerps, [...firstOut, bridge(4102444800)], "move"],
+    ["a one-hop deposit past its quote", input("polymarket/pUSD", "polymarket_perps/pUSD", { amount: "24.87" }), [perps(now + 1200)], "perpDeposit"],
+  ] as [string, MoveQuoteInput, Request[], string][]) {
+    const { result, asked } = await runMove(request, requests, { quote, move, type });
+    await assert.rejects(result, SafetyCheckError, what);
+    assert.equal(asked(), requests.length - 1, what);
+  }
+});
