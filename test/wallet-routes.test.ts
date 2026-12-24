@@ -255,6 +255,77 @@ test("routedOrder: validates venue signing payloads across Polymarket, Predict.f
   }
 });
 
+test("routedOrder: a Predict.fun GTD leg may end with the venue session, never after the plan's expiry", async () => {
+  // As the server shows a resting leg, whose signed order ends at min(expiresAt, session end).
+  const resting = rest({ market: "predictfun:1027194", estFee: "0", effectiveLimit: "0.55", estCost: "8.25", feeBillingScope: "per_leg", expiryPolicy: "session_bounded", size: "25", delivered: "25" });
+  const signedUntil = (expiration: string) => {
+    const doc = predictfunOrderDoc(WALLET, { side: "buy", price: "0.55", size: "25" });
+    doc.message.expiration = expiration;
+    return { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(doc)] };
+  };
+  const cases: [string, string, boolean][] = [
+    ["the expiry asked for", "1900000000", true],
+    ["the session end", "1899913000", true],
+    ["later than asked", "1900000001", false],
+    ["no end at all", "0", false],
+  ];
+  for (const [what, expiration, ok] of cases) {
+    const { error, signed } = await route(GTD, planOf([resting]), signedUntil(expiration));
+    assert.deepEqual([error === undefined, error instanceof SafetyCheckError, signed], [ok, !ok, ok], `${what}: ${String(error)}`);
+  }
+});
+
+test("routedOrder: compares a plan's effective price at the 6 decimals it is shown with", async () => {
+  const buy: RoutedOrderInput = { market: "m", outcome: "Yes", size: 10, maxPrice: 2 / 3 };
+  const sell: RoutedOrderInput = { market: "m", outcome: "Yes", side: "sell", size: 10, maxPrice: 1 / 3 };
+  const cases: [RoutedOrderInput, object, boolean][] = [
+    [buy, planOf([leg({ price: "0.65", effectiveLimit: "0.666667" })]), true],
+    [buy, planOf([leg({ price: "0.65", effectiveLimit: "0.666668" })]), false],
+    [sell, planOf([leg({ price: "0.35", effectiveLimit: "0.333333" })], { side: "sell" }), true],
+    [sell, planOf([leg({ price: "0.35", effectiveLimit: "0.333332" })], { side: "sell" }), false],
+  ];
+  for (const [order, plan, ok] of cases) {
+    const { error, signed } = await route(order, plan);
+    assert.deepEqual([error === undefined, signed], [ok, ok], `${JSON.stringify(plan)}: ${String(error)}`);
+  }
+});
+
+test("routedOrder: signs no setup in the middle of a route, and says to run it", async () => {
+  const typed = (primaryType: string, message: object, domain: object = { name: "ClobAuthDomain", version: "1", chainId: 137 }) =>
+    ({ method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify({ types: {}, primaryType, domain, message })] });
+  const cases: [string, object][] = [
+    ["polymarket", typed("ClobAuth", { address: WALLET, timestamp: "1", nonce: 1, message: "This message attests that I control the given wallet" })],
+    ["polymarket", typed("Batch", { wallet: WALLET, nonce: "1", deadline: "1900000000", calls: [] }, { name: "DepositWallet", version: "1", chainId: 137, verifyingContract: WALLET })],
+    ["predictfun", { method: "personal_sign", params: ["0x506c65617365", WALLET] }],
+    ["predictfun", { method: "wallet_sendCalls", params: [{ version: "2.0.0", chainId: "0x38", from: WALLET, atomicRequired: false, calls: [{ to: EVIL, data: "0x", value: "0x0" }] }] }],
+    ["hyperliquid", typed("HyperliquidTransaction:ApproveAgent", { hyperliquidChain: "Mainnet", agentAddress: EVIL, agentName: "kairos", nonce: 1 }, { name: "HyperliquidSignTransaction", version: "1", chainId: 42161 })],
+  ];
+  for (const [venue, request] of cases) {
+    const { error, signed } = await route({ market: "m", outcome: "Yes", size: 10 }, planOf([leg({ venue })]), request);
+    assert.ok(error instanceof SafetyCheckError && /run `setup` and route again/.test(error.message), `${venue}: ${String(error)}`);
+    assert.equal(signed, false);
+  }
+});
+
+test("resumeAction: checks a route only through the step prepareRoutedOrder returned, or a checkStep", async () => {
+  const hostile = { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(polymarketOrderDoc(WALLET, { side: "buy", price: "0.9", size: "10" }))] };
+  const plan = planOf([leg(), leg({ venue: "predictfun" })]);
+  const asking = (index: number, request: object) => step({ id: "r1", type: "routed_order", status: "needs_signature", route: plan, leg: { index, of: 2 }, request });
+  const run = async (resume: (c: WalletClient, prepared: Awaited<ReturnType<WalletClient["prepareRoutedOrder"]>>) => Promise<unknown>) => {
+    let answers = 0;
+    const { impl } = fakeFetch([
+      (c) => (c.path === "/v3/actions" || c.method === "GET" ? [200, asking(1, routedLegRequest(WALLET, leg()))] : undefined),
+      () => [200, ++answers === 1 ? asking(1, hostile) : step({ id: "r1", type: "routed_order", status: "done", result: { legs: [] } })],
+    ]);
+    const c = client(impl);
+    return resume(c, await c.prepareRoutedOrder(WALLET, { market: "m", outcome: "Yes", size: 20 })).then(() => "signed", (e: unknown) => (e instanceof SafetyCheckError ? "refused" : String(e)));
+  };
+  assert.equal(await run((c, prepared) => c.resumeAction(prepared)), "refused");
+  assert.equal(await run((c, prepared) => c.resumeAction(structuredClone(prepared))), "signed");
+  assert.equal(await run(async (c) => c.resumeAction(await c.getAction("r1"))), "signed");
+  assert.match(await run(async (c) => c.resumeAction(await c.getAction("r1"), { checkStep: () => { throw new Error("mine"); } })), /mine/);
+});
+
 test("prepareRoutedOrder + resumeAction: refuses leg-2 hostile requests, plan changes, and step id/type swaps", async () => {
   const leg1 = leg({ venue: "predictfun", market: "predictfun:1", price: "0.5", size: "5", delivered: "5" });
   const leg2 = leg({ venue: "polymarket", market: "polymarket:0xabc", price: "0.5", size: "5", delivered: "5" });
