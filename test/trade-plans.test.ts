@@ -42,11 +42,11 @@ function tradeDoc(p: TradePlan): Record<string, unknown> {
     return {
       types: {
         EIP712Domain: fields("name:string version:string chainId:uint256"),
-        PlaceOrder: fields("wallet:address market:string outcome:string side:string price:string size:string timeInForce:string postOnly:bool action:string expiresAt:uint256"),
+        PlaceOrder: fields(`wallet:address market:string outcome:string side:string price:string size:string timeInForce:string ${o.expiresAt ? "goodUntil:uint256 " : ""}postOnly:bool action:string expiresAt:uint256`),
       },
       primaryType: "PlaceOrder",
       domain: { name: "Kairos", version: "1", chainId: 42161 },
-      message: { wallet: CHECKSUMMED, market: o.market, outcome: o.outcome, side: "buy", price: o.price, size: o.size, timeInForce: o.timeInForce, postOnly: o.postOnly, action: p.id, expiresAt: Number(unix(p.tradeSubmitBefore)) },
+      message: { wallet: CHECKSUMMED, market: o.market, outcome: o.outcome, side: "buy", price: o.price, size: o.size, timeInForce: o.timeInForce, ...(o.expiresAt ? { goodUntil: Number(unix(o.expiresAt)) } : {}), postOnly: o.postOnly, action: p.id, expiresAt: Number(unix(p.tradeSubmitBefore)) },
     };
   }
   const sell = o.side === "sell";
@@ -491,6 +491,17 @@ test("tradePlans.run: a Hyperliquid plan signs the Kairos order authorization fo
   ] as const) {
     const { impl } = planServer(undefined, undefined, docs);
     await assert.rejects(clientWith(impl).run(input), /signs a different order/, what);
+  }
+});
+
+test("tradePlans.run: a Hyperliquid GTD plan signs its approved end and no other", async () => {
+  const input: TradePlanInput = { wallet: CHECKSUMMED, order: { market: "hyperliquid:11422", outcome: "Yes", price: "0.5", size: "20", timeInForce: "GTD", expiresAt: "2099-01-01T00:00:00Z" } };
+  assert.equal((await clientWith(planServer().impl).run(input)).status, "completed");
+  for (const [what, docs] of [
+    ["a later end", (d: any) => (d.message.goodUntil += 1)],
+    ["no end", (d: any) => { delete d.message.goodUntil; d.types.PlaceOrder = d.types.PlaceOrder.filter((f: { name: string }) => f.name !== "goodUntil"); }],
+  ] as const) {
+    await assert.rejects(clientWith(planServer(undefined, undefined, docs).impl).run(input), /signs a different order/, what);
   }
 });
 

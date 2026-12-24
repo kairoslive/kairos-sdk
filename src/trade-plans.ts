@@ -740,7 +740,7 @@ export const PREDICTFUN_ORDER_TYPES: TypeTable = {
     ["expiration", "uint256"], ["nonce", "uint256"], ["feeRateBps", "uint256"], ...ORDER_SIDE,
   ],
 };
-export const HYPERLIQUID_PLACE_ORDER_TYPES: TypeTable = {
+const HYPERLIQUID_PLACE_ORDER_TYPES: TypeTable = {
   EIP712Domain: [["name", "string"], ["version", "string"], ["chainId", "uint256"]],
   PlaceOrder: [
     ["wallet", "address"], ["market", "string"], ["outcome", "string"], ["side", "string"],
@@ -748,6 +748,16 @@ export const HYPERLIQUID_PLACE_ORDER_TYPES: TypeTable = {
     ["action", "string"], ["expiresAt", "uint256"],
   ],
 };
+const HYPERLIQUID_GTD_ORDER_TYPES: TypeTable = {
+  ...HYPERLIQUID_PLACE_ORDER_TYPES,
+  PlaceOrder: HYPERLIQUID_PLACE_ORDER_TYPES.PlaceOrder.flatMap((f) => (f[0] === "postOnly" ? [["goodUntil", "uint256"], f] : [f])) as TypeTable[string],
+};
+
+/** Whether the document is a Hyperliquid order of this kind. Only a GTD order has an end, and it must be the approved one. */
+export function isHyperliquidOrder(doc: TypedDoc, timeInForce: unknown, endsAt: bigint | undefined): boolean {
+  if (timeInForce !== "GTD") return sameTypes(doc, HYPERLIQUID_PLACE_ORDER_TYPES);
+  return endsAt !== undefined && endsAt > 0n && sameTypes(doc, HYPERLIQUID_GTD_ORDER_TYPES) && uintValue(doc.message?.goodUntil) === endsAt;
+}
 function rawUint(value: unknown, label: string, refuse: Refuse): bigint {
   if (typeof value !== "string" || !DECIMAL_UINT.test(value)) refuse(`${label} is malformed`);
   const n = BigInt(value as string);
@@ -1002,7 +1012,7 @@ function checkTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, tokenId?: bi
   if (plan.venue === "hyperliquid") {
     const ok =
       doc.primaryType === "PlaceOrder" &&
-      sameTypes(doc, HYPERLIQUID_PLACE_ORDER_TYPES) &&
+      isHyperliquidOrder(doc, o.timeInForce, o.expiresAt ? uintValue(unixSeconds(o.expiresAt)) : undefined) &&
       domain.name === "Kairos" &&
       domain.version === "1" &&
       sameHex(m.wallet, plan.wallet) &&

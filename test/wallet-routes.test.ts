@@ -255,6 +255,31 @@ test("routedOrder: validates venue signing payloads across Polymarket, Predict.f
   }
 });
 
+test("routedOrder: a Hyperliquid GTD order is signed only with the approved end", async () => {
+  const ends = 1900000000;
+  const gtd = leg({ role: "maker", venue: "hyperliquid", market: "hyperliquid:1", price: "0.7", size: "16", delivered: "16", timeInForce: "GTD", expiresAt: ends });
+  const order: RoutedOrderInput = { market: "hyperliquid:1", outcome: "Yes", size: 16, limitPrice: 0.7, timeInForce: "GTD", expiresAt: ends };
+  const signing = (goodUntil: number | undefined, timeInForce = "GTD") => {
+    const doc: any = hyperliquidOrderDoc(WALLET, { market: "hyperliquid:1", outcome: "Yes", side: "buy", price: "0.7", size: "16", timeInForce });
+    if (goodUntil !== undefined) {
+      const at = doc.types.PlaceOrder.findIndex((f: { name: string }) => f.name === "postOnly");
+      doc.types.PlaceOrder.splice(at, 0, { name: "goodUntil", type: "uint256" });
+      doc.message.goodUntil = goodUntil;
+    }
+    return { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(doc)] };
+  };
+  const good = await route(order, planOf([gtd]), signing(ends));
+  assert.deepEqual([good.error, good.signed], [undefined, true]);
+  for (const [what, req] of [["a later end", signing(ends + 1)], ["no end", signing(undefined)], ["GTC in a GTD plan", signing(ends, "GTC")]] as const) {
+    const { error, signed } = await route(order, planOf([gtd]), req);
+    assert.ok(error instanceof SafetyCheckError, `${what}: ${String(error)}`);
+    assert.equal(signed, false, what);
+  }
+  const gtc = { ...gtd, timeInForce: "GTC", expiresAt: null };
+  const extra = await route({ market: "hyperliquid:1", outcome: "Yes", size: 16, limitPrice: 0.7, timeInForce: "GTC" }, planOf([gtc]), signing(ends, "GTC"));
+  assert.ok(extra.error instanceof SafetyCheckError && !extra.signed, "an end on an order that has none");
+});
+
 test("prepareRoutedOrder + resumeAction: refuses leg-2 hostile requests, plan changes, and step id/type swaps", async () => {
   const leg1 = leg({ venue: "predictfun", market: "predictfun:1", price: "0.5", size: "5", delivered: "5" });
   const leg2 = leg({ venue: "polymarket", market: "polymarket:0xabc", price: "0.5", size: "5", delivered: "5" });

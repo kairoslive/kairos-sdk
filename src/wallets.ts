@@ -7,7 +7,7 @@ import { SafetyCheckError, isTransient, isUserRejection, lowerAddress, marketRef
 import { depositWalletsOf } from "./bridge-checks.ts";
 import { FeesClient } from "./fees.ts";
 import {
-  HYPERLIQUID_PLACE_ORDER_TYPES,
+  isHyperliquidOrder,
   POLYMARKET_DEPOSIT_ORDER_TYPES,
   POLYMARKET_DIRECT_ORDER_TYPES,
   PREDICTFUN_EXCHANGES,
@@ -1427,7 +1427,7 @@ function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, s
     if (doc.primaryType === "PlaceOrder") {
       const outcomeOk = typeof m.outcome === "string" && (m.outcome.trim().toLowerCase() === leg.outcome.trim().toLowerCase() || /^#\d+$/.test(m.outcome));
       const ok =
-        sameTypes(doc, HYPERLIQUID_PLACE_ORDER_TYPES) &&
+        isHyperliquidOrder(doc, leg.timeInForce, uintValue(leg.expiresAt)) &&
         domain.name === "Kairos" && domain.version === "1" &&
         sameHex(m.wallet, wallet) &&
         typeof m.market === "string" && m.market.toLowerCase() === leg.market.toLowerCase() &&
