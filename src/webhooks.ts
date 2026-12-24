@@ -1,8 +1,10 @@
 export type WebhookType =
   | "order.created" | "order.partially_filled" | "order.filled" | "order.cancelled" | "order.rejected"
-  | "trade.executed" | "position.settled" | "ctf.split" | "ctf.merge" | "ctf.redeem"
-  | "wallet.created" | "deposit.completed" | "withdrawal.requested" | "withdrawal.completed" | "withdrawal.failed"
-  | "fee.accrued" | "payout.sent" | "usage.threshold_reached";
+  | "trade.executed" | "position.updated" | "position.settled" | "ctf.split" | "ctf.merge" | "ctf.redeem"
+  | "wallet.created" | "balance.updated" | "deposit.completed" | "withdrawal.requested" | "withdrawal.completed" | "withdrawal.failed"
+  /** One finished leg of a transfer; `move.*` reports a whole `move` action, once, however many legs it had. */
+  | "transfer.completed" | "transfer.failed" | "move.completed" | "move.failed"
+  | "fee.accrued" | "sor_fee.accrued" | "sor_fee.settled" | "payout.sent" | "usage.threshold_reached";
 
 export interface WebhookEvent {
   id: string;
@@ -11,6 +13,13 @@ export interface WebhookEvent {
   orgId: string;
   test: boolean;
   data: Record<string, unknown>;
+  /** ISO 8601. When it happened, when Kairos saw it, and when it was published; null when not known. */
+  occurredAt?: string | null;
+  detectedAt?: string | null;
+  publishedAt?: string | null;
+  /** When this attempt was sent, and its number from 1. A redelivery keeps `id`. */
+  sentAt?: string | null;
+  attempt?: number;
 }
 
 export interface WebhookVerifyOptions {

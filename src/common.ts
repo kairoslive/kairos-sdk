@@ -84,6 +84,21 @@ export const CHAINS: Record<string, unknown> = {
     rpcUrls: ["https://sepolia-rollup.arbitrum.io/rpc"],
     blockExplorerUrls: ["https://sepolia.arbiscan.io"],
   },
+  "0x2105": {
+    chainId: "0x2105",
+    chainName: "Base",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: ["https://mainnet.base.org"],
+    blockExplorerUrls: ["https://basescan.org"],
+  },
+  "0x1079": {
+    chainId: "0x1079",
+    chainName: "Tempo Mainnet",
+    // Tempo has no native coin; wallets refuse any other `decimals` here.
+    nativeCurrency: { name: "USD", symbol: "USD", decimals: 18 },
+    rpcUrls: ["https://rpc.tempo.xyz"],
+    blockExplorerUrls: ["https://explore.tempo.xyz"],
+  },
 };
 
 /** The wallet's active chain, or null when it will not say. */
@@ -178,6 +193,20 @@ export function canonicalRaw(value: string | number | bigint, name: string, opts
     throw new Error(`${name} must be a canonical integer string in base units, got ${JSON.stringify(String(value))}`);
   }
   return s;
+}
+
+/** `value` (a plain decimal) in base units, rounded up. */
+export function units(value: string, decimals: number): bigint {
+  if (!/^\d+(\.\d+)?$/.test(value)) throw new Error(`not a plain decimal: ${JSON.stringify(value)}`);
+  const [whole, frac = ""] = value.split(".");
+  const scaled = BigInt(whole + (frac + "0".repeat(decimals)).slice(0, decimals));
+  return frac.length > decimals && /[1-9]/.test(frac.slice(decimals)) ? scaled + 1n : scaled;
+}
+
+/** `value` in base units, or undefined when it does not fit them exactly. */
+export function exactUnits(value: string, decimals: number): bigint | undefined {
+  const fraction = value.split(".")[1] ?? "";
+  return /[1-9]/.test(fraction.slice(decimals)) ? undefined : units(value, decimals);
 }
 
 /** The server's canonical JSON: keys sorted by UTF-16 code units, no whitespace, safe integers only. */

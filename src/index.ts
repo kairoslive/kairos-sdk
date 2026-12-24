@@ -36,7 +36,7 @@ export interface Kairos {
   stream(options?: MarketStreamOptions): MarketStream;
   /** Public trader stats: positions with realized P&L, open and closed. */
   traders: TraderClient;
-  /** Present when `wallet` options were passed. Also `wallet.fees`, `wallet.tradePlans` and `wallet.onchain` (preview). */
+  /** Present when `wallet` options were passed. Also `wallet.fees`, `wallet.tradePlans`, `wallet.onchain` and `wallet.grants`. */
   wallet: WalletClient;
   /** Hyperliquid perps, Polymarket Perps and Kalshi Margin. `perps.markets` is public; the rest needs `perps.auth`. */
   perps: PerpsClient;
@@ -65,7 +65,7 @@ export function createKairos(opts: KairosOptions = {}): Kairos {
   };
 }
 
-export { Http, KairosError, FeeSettlementRequiredError, type FetchLike, type HttpOptions, type Query, type RequestOptions } from "./http.ts";
+export { Http, KairosError, FeeSettlementRequiredError, TempoApprovalRequiredError, type FetchLike, type HttpOptions, type Query, type RequestOptions } from "./http.ts";
 
 export { CHAINS, SafetyCheckError, WaitTimeoutError, type CallOptions } from "./common.ts";
 
@@ -114,14 +114,30 @@ export {
   type Venue,
   type VenueSetup,
   type VenueStatus,
+  type OrderRecovery,
+  type OrderRecoveryPage,
+  type OrderRecoveryRecord,
+  type PerpPriceQuote,
+  type RouteQuote,
+  type RouteQuoteInput,
+  type TradePreview,
+  type TradePreviewInput,
   type MarketRef,
   type Eip1193Request,
   marketRef,
 } from "./wallets.ts";
 
+export type { ApproveDeposit, BridgeDeposit } from "./bridge-checks.ts";
+export { GrantsClient, type ExpectedGrant, type GrantChallenge, type GrantRequest, type GrantScope, type WalletGrant } from "./grants.ts";
+export type { MoveEndpoint, MoveOptions, MoveOutcome, MoveProgress, MoveQuote, MoveQuoteInput, MoveResult } from "./moves.ts";
+export type { FundingSource, TempoTransaction } from "./tempo.ts";
+
 export {
   FeesClient,
+  KAIROS_FEE_TREASURY,
   type FeeAnswer,
+  type FeeRail,
+  type FeeTarget,
   type FeeSettlement,
   type FeeSettlementStatus,
   type FeeSummary,
@@ -134,16 +150,22 @@ export {
 export {
   TradePlansClient,
   isTradePlanFinal,
+  type ApprovedTradePlan,
   type Collateral,
   type CtfDependency,
   type FeeShape,
   type FundingPlan,
   type PartnerFeeTerms,
+  type RoutedTradePlanInput,
+  type RoutedTradePlanLeg,
+  type RoutedTradePlans,
   type RunTradePlanOptions,
+  type SignTradePlanOptions,
   type TradeBudget,
   type TradePlan,
   type TradePlanAnswer,
   type TradePlanError,
+  type TradePlanErrorCode,
   type TradePlanExecution,
   type TradePlanFundingInput,
   type TradePlanInput,

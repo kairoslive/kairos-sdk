@@ -2,11 +2,14 @@
 // Actions need only the wallet's signature; reading orders and positions needs a one-signature `login`.
 // One setup, order, cancel and read cover every venue; the venue comes from the market.
 
-import { Http, KairosError, type FetchLike, type Query, type RequestOptions } from "./http.ts";
-import { isTransient, isUserRejection, marketRef, onChain, retryTransient, sendSponsored, signWith, signsOnly, sleep, type CallOptions, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsorTransaction } from "./common.ts";
+import { Http, KairosError, UNKNOWN_CODES, type FetchLike, type Query, type RequestOptions } from "./http.ts";
+import { SafetyCheckError, isTransient, isUserRejection, marketRef, onChain, retryTransient, sendSponsored, signWith, signsOnly, sleep, units, type CallOptions, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsorTransaction } from "./common.ts";
 import { FeesClient } from "./fees.ts";
-import { TradePlansClient } from "./trade-plans.ts";
+import { TradePlansClient, fundingWire, type TradePlanFundingInput } from "./trade-plans.ts";
 import { OnchainIntentsClient } from "./onchain-intents.ts";
+import { GrantsClient, type GrantScope, type WalletGrant } from "./grants.ts";
+import { moveChecker, type MoveOptions, type MoveOutcome, type MoveProgress, type MoveQuote, type MoveQuoteInput } from "./moves.ts";
+import { sendTempoApprovals, type FundingSource, type TempoTransaction } from "./tempo.ts";
 import { resolveTrustedCellOrigins } from "./perps.ts";
 import type { components as ExecutionComponents, operations as ExecutionOperations } from "./openapi/execution.ts";
 
@@ -17,6 +20,10 @@ export type TimeInForce = "GTC" | "GTD" | "FOK" | "FAK" | "IOC";
 
 export type Venue = "polymarket" | "predictfun" | "hyperliquid";
 
+type Schemas = ExecutionComponents["schemas"];
+type JsonReply<Op extends keyof ExecutionOperations> = ExecutionOperations[Op] extends { responses: { 200: { content: { "application/json": infer R } } } } ? R : never;
+/** The type generator marks a field with a server default as required, yet a caller may leave it out. */
+type Defaulted<T, K extends keyof T> = Omit<T, K> & Partial<Pick<T, K>>;
 
 export interface OrderInput {
   /** The market: an object from `markets.list`, or `venue:market_id` such as `predictfun:1027194` or `hyperliquid:11422`. */
@@ -35,23 +42,48 @@ export interface OrderInput {
   expiresAt?: number;
 }
 
-/** Preview: a buy split across every venue the market is linked on, cheapest first. */
+/** A buy split across every venue the market is linked on, cheapest first, or a sell across every venue that holds the outcome, best net price first. */
 export interface RoutedOrderInput {
   /** Any linked venue's market: an object from `markets.list`, or `venue:market_id`. */
   market: MarketRef;
   /** `"Yes"` or `"No"`, or any linked venue's own name for that side. */
   outcome: string;
-  /** Shares to receive in total, across all venues. */
+  /** Default `buy`. */
+  side?: Side;
+  /** Shares in total, across all venues: to receive on a buy, to sell on a sell. */
   size: string | number;
-  /** Highest price per share any planned share may cost, venue fees included (0–1). */
+  /** Venue fees included (0–1): the most a bought share may cost, or the least a sold share may net. */
   maxPrice?: string | number;
+  /** The worst price any order may carry, before fees (0–1). Required for GTC and GTD. */
+  limitPrice?: string | number;
   /** Plan only book levels within this many cents (fees included) of the best price. 1–99. */
   slippageCents?: number;
-  /** For every venue order. Default `FAK`. */
-  timeInForce?: "FAK" | "IOC";
+  /** Default `FAK`. With GTC or GTD, what does not fill at once rests as one more order, signed separately. */
+  timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
+  /** GTC or GTD only: one resting order that never crosses the book. */
+  postOnly?: boolean;
+  /** Unix seconds; required for GTD and only for GTD. */
+  expiresAt?: number;
   /** Your id for the whole routed order, up to 100 ASCII characters. Reusing it returns the same action, or `409` once that action has expired. */
   clientOrderId?: string;
 }
+
+export interface RouteQuoteInput extends Omit<RoutedOrderInput, "clientOrderId"> {
+  /** Buys: other balances the route may bridge from, with your caps, as in `tradePlans.prepareRouted`. */
+  funding?: TradePlanFundingInput | readonly TradePlanFundingInput[];
+}
+export type RouteQuote = Extract<JsonReply<"previewWalletRoute">, { legs: unknown }>;
+export type PerpPriceQuote = Extract<JsonReply<"previewWalletRoute">, { product: "perpetual" }>;
+
+/** An unsigned preview is a buy with a price ceiling: `maxPrice`, `limitPrice` or both. */
+export type TradePreviewInput = Omit<RouteQuoteInput, "side">;
+export type TradePreview = JsonReply<"previewUnsignedTrade">;
+
+/** One recorded order or fill. A fill's `fillId` matches `data.id` of its `trade.executed` webhook. */
+export type OrderRecoveryPage = JsonReply<"getWalletOrderRecoverySnapshot">;
+export type OrderRecoveryRecord = OrderRecoveryPage["records"][number];
+/** Everything recorded in a window, as of one moment. */
+export type OrderRecovery = Pick<OrderRecoveryPage, "snapshotId" | "from" | "until" | "records">;
 
 /** A Polymarket combo (parlay): 2–10 outcome position ids, one per market, that all have to win. */
 export interface ComboInput {
@@ -112,31 +144,25 @@ export type Action =
   | ({ type: "order" } & Omit<OrderInput, "price" | "size" | "market"> & { market: string; price: string; size: string })
   | { type: "cancel"; orderIds: string[] }
   | { type: "cancel"; all: true }
-  | ({ type: "routedOrder" } & Omit<RoutedOrderInput, "market" | "size" | "maxPrice"> & { market: string; size: string; maxPrice?: string })
+  | ({ type: "routedOrder" } & Omit<RoutedOrderInput, "market" | "size" | "maxPrice" | "limitPrice"> & { market: string; size: string; maxPrice?: string; limitPrice?: string })
   | { type: "comboQuote"; legs: string[]; side: "buy" | "sell"; amount: string }
   | { type: "combo"; legs: string[]; side: "buy" | "sell"; amount: string; maxPrice?: string; minProceeds?: string }
-  | ExecutionComponents["schemas"]["WalletPerpOrderAction"]
-  | ExecutionComponents["schemas"]["WalletPerpCancelAction"];
+  | Defaulted<Schemas["WalletPerpOrderAction"], "postOnly" | "reduceOnly">
+  | Defaulted<Schemas["WalletPerpCancelAction"], "openingOnly">
+  | Schemas["WalletMoveAction"];
 
-/** A step's `type`: the action's type, except a routed order's steps, which are `routed_order`. */
-export type StepType = Exclude<Action["type"], "routedOrder"> | "routed_order";
+/** A step's `type`: the action's type, except a routed order's steps (`routed_order`) and a same-venue move's (what it runs as). */
+export type StepType = Exclude<Action["type"], "routedOrder"> | "routed_order" | "perpSetup" | "perpDeposit" | "perpWithdraw" | "withdraw";
 
 export type StepStatus = "needs_signature" | "working" | "done" | "failed";
 
 /** Why an action failed, when the server gives a code. Other codes may appear; treat unknown ones as a plain failure. */
 export type ActionErrorCode =
-  | "NO_MATCH"
-  | "VENUE_REJECTED"
-  | "ORDER_OUTCOME_UNKNOWN"
-  | "CANCEL_OUTCOME_UNKNOWN"
-  | "SIGNATURE_EXPIRED"
-  | "CLIENT_ORDER_ID_CONFLICT"
-  | "HYPERLIQUID_AGENT_MISSING"
+  | Schemas["WalletErrorCode"]
   | "POLYMARKET_V2_TRADING_DISABLED"
   | "ROUTE_UNAVAILABLE"
-  | "NO_QUOTES"
-  | "SIZE_TOO_LARGE"
-  | "PRICE_LIMIT"
+  /** A perp order broke one of Kairos's own order rules; the code names it. */
+  | `PERP_${string}`
   | (string & {});
 
 export interface Step<R = unknown> {
@@ -164,6 +190,10 @@ export interface Step<R = unknown> {
   route?: RoutePlan;
   /** Routed order: which venue order this step signs, 1-based. */
   leg?: { index: number; of: number };
+  /** Orders: the fee expected, shown before the wallet signs; null when there is none. */
+  estimatedFee?: Schemas["WalletEstimatedFee"] | Schemas["WalletHyperliquidBuilderFee"] | null;
+  /** Moves: the route, amounts and progress. */
+  move?: MoveProgress;
 }
 
 /** One venue order in a routed order's plan. Prices and sizes are decimal strings. */
@@ -173,16 +203,29 @@ export interface RoutePlanLeg {
   market: string;
   /** That venue's name for the side. */
   outcome: string;
-  /** The worst book price planned on this venue; the order is placed at it. */
+  /** `maker`: the resting order for what did not fill at once. */
+  role?: "taker" | "maker";
+  /** The worst book price planned on this venue, or the limit price of a resting order; the order is placed at it. */
   price: string;
   size: string;
   /** Shares received after a venue that takes its fee in shares (Predict.fun). */
   delivered?: string;
   estCost?: string;
   estFee?: string;
+  /** Sells: proceeds before and after the venue's fee. */
+  estGrossProceeds?: string;
+  estNetProceeds?: string;
   /** `price` with venue fees included. */
   effectiveLimit?: string;
-  timeInForce: "FAK" | "IOC" | (string & {});
+  timeInForce: TimeInForce | (string & {});
+  postOnly?: boolean;
+  /** Unix seconds. On Predict.fun (`session_bounded`) the order ends with the venue session if that is sooner. */
+  expiresAt?: number | null;
+  expiryPolicy?: "session_bounded";
+  /** Whether this order's trading fee is billed on its own or with the whole route. */
+  feeBillingScope?: "per_leg" | "route_parent";
+  /** Funded routes: collateral this order holds at the venue. */
+  destinationHold?: string;
   /** This leg's own id, derived from yours. */
   clientOrderId: string | null;
 }
@@ -191,10 +234,18 @@ export interface RoutePlanLeg {
 export interface RoutePlan {
   linkId: string;
   linkTitle: string;
+  side?: Side;
   requested: string;
   planned: string;
   unfilled: string;
-  /** Planned cost per share received, venue fees included. */
+  /** With a `limitPrice`: the limit, shares filled at once, shares no order covers, and how many orders to sign. */
+  limitPrice?: string;
+  sweepQuantity?: string;
+  unallocated?: string;
+  signatureCount?: number;
+  /** After execution: shares confirmed not placed; null while an order's outcome is uncertain. */
+  unplaced?: string | null;
+  /** Planned cost per share received, or net proceeds per share sold, venue fees included. */
   blendedEffective: string | null;
   /** Why planning ended. */
   stop: "filled" | "exhausted" | "effective_cap" | "below_minimum" | (string & {});
@@ -358,6 +409,8 @@ export interface WalletStatus {
   next: NextStep;
   /** Venues this deployment offers; others are left out. */
   venues?: Partial<Record<ExecutionComponents["schemas"]["WalletVenue"], VenueStatus>>;
+  /** With `include: "tempo"`: cash outside the venues that can fund a routed buy. When not `approved`, pass its `approvals` to `approveTempo`. */
+  fundingSources?: FundingSource[];
 }
 
 /** An order, the same shape on every venue: prices 0–1 and sizes in shares, as decimal strings. */
@@ -457,7 +510,7 @@ export class ActionFailedError extends Error {
 
   /** True when the order or cancel may still have happened: check `orders(wallet, { open: true })` before retrying. */
   get outcomeUnknown(): boolean {
-    return this.step.errorCode === "ORDER_OUTCOME_UNKNOWN" || this.step.errorCode === "CANCEL_OUTCOME_UNKNOWN";
+    return this.step.status === "working" || UNKNOWN_CODES.has(this.step.errorCode ?? "");
   }
 }
 
@@ -471,6 +524,8 @@ export interface ApiKeyCredentials {
 export interface RunActionOptions extends CallOptions {
   /** Called once with the routed plan before its first signature. False stops execution. */
   approveRoute?: (route: Readonly<RoutePlan>) => boolean | Promise<boolean>;
+  /** Called with each step before the wallet is asked for it. Throw to stop. */
+  checkStep?: (step: Step) => void | Promise<void>;
 }
 
 export type ActionAnswer = { signature: string } | { result: unknown };
@@ -483,8 +538,8 @@ export interface WalletClientOptions {
    * Server-side only: never ship the secret to a browser or app.
    */
   apiKey?: ApiKeyCredentials;
-  /** The wallet that signs each step. */
-  provider: Eip1193Provider;
+  /** The wallet that signs each step. A server that only reads through a grant can leave it out. */
+  provider?: Eip1193Provider;
   /**
    * Pay the wallet's gas: send each transaction through your wallet provider's sponsorship (Privy:
    * `sendTransaction({ ...tx, value: BigInt(tx.value) }, { sponsor: true })`) or your own relayer, and resolve to its
@@ -518,20 +573,29 @@ export interface WalletContext {
   signal(opts?: CallOptions): AbortSignal | undefined;
   /** A request that proves the caller: `SIWE` login in partner mode, the API key in key mode. */
   request<T>(wallet: string, method: "GET" | "POST", path: string, opts?: RequestOptions): Promise<T>;
+  /** The same, always with the wallet's login: some routes want it from an API key too. */
+  loginRequest<T>(wallet: string, method: "GET" | "POST", path: string, opts?: RequestOptions): Promise<T>;
   status(wallet: string, opts?: CallOptions): Promise<WalletStatus>;
 }
 
 // Bounds the "action is busy" retries so a stuck lock cannot spin forever.
 const MAX_BUSY_RETRIES = 5;
 const MIN_HOLD_WAIT_MS = 250;
+const NO_WALLET: Eip1193Provider = {
+  request: async ({ method }) => {
+    throw new Error(`this client has no wallet provider to run ${method}`);
+  },
+};
 
 export class WalletClient {
-  /** Preview: staging only for now. Trading fees owed by the wallet, and paying them. */
+  /** Trading fees owed by the wallet, and paying them. */
   readonly fees: FeesClient;
-  /** Preview: staging only for now. A buy signed in one batch, optionally bridging the collateral it needs first. */
+  /** A buy or sell signed in one batch, optionally bridging the collateral it needs first. */
   readonly tradePlans: TradePlansClient;
-  /** Preview: staging only for now. Split, merge and redeem Polymarket positions without gas. */
+  /** Split, merge and redeem Polymarket positions without gas. */
   readonly onchain: OnchainIntentsClient;
+  /** Let a partner's API key keep reading a wallet between visits, and let the wallet review or end that. */
+  readonly grants: GrantsClient;
 
   private readonly http: Http;
   private readonly regionalClients = new Map<string, WalletClient>();
@@ -548,6 +612,7 @@ export class WalletClient {
   private readonly onLogin?: (wallet: string, credentials: WalletCredentials) => void;
   private readonly credentials = new Map<string, WalletCredentials>();
   private readonly logins = new Map<string, Promise<WalletCredentials>>();
+  private readonly heldGrants = new Map<string, Pick<WalletGrant, "id" | "scopes">>();
 
   constructor(opts: WalletClientOptions) {
     if (!opts.partnerId === !opts.apiKey) throw new Error("pass either partnerId or apiKey (not both)");
@@ -562,7 +627,7 @@ export class WalletClient {
     this.cellOptions = { ...opts, apiKey: key && { ...key }, onLogin: undefined, trustedCellOrigins: [] };
     this.baseOrigin = URL.canParse(opts.baseUrl) ? new URL(opts.baseUrl).origin : undefined;
     this.trustedCellOrigins = resolveTrustedCellOrigins(opts.baseUrl, opts.trustedCellOrigins);
-    this.provider = opts.provider;
+    this.provider = opts.provider ?? NO_WALLET;
     this.sponsor = opts.sponsorTransaction;
     this.apiKeyMode = !!key;
     this.onStep = opts.onStep;
@@ -578,11 +643,22 @@ export class WalletClient {
       timeoutMs: this.timeoutMs,
       signal: (o) => this.signalFor(o),
       request: (wallet, method, path, o) => this.callerRequest(wallet, method, path, o, !this.apiKeyMode),
+      loginRequest: (wallet, method, path, o) => this.callerRequest(wallet, method, path, o, true),
       status: (wallet, o) => this.status(wallet, o),
     };
     this.fees = new FeesClient(context);
     this.tradePlans = new TradePlansClient(context);
     this.onchain = new OnchainIntentsClient(context);
+    const fetchImpl: FetchLike = opts.fetch ?? ((url, init) => fetch(url, init));
+    this.grants = new GrantsClient({
+      provider: this.provider,
+      partner: key ? this.http : undefined,
+      // The owner's calls are refused when they carry a key, a login or a cookie.
+      owner: new Http({ baseUrl: opts.baseUrl, fetch: (url, init) => fetchImpl(url, { ...init, credentials: "omit", redirect: "error" }) }),
+      environment: this.baseOrigin ? new URL(this.baseOrigin).host : "",
+      partnerId: opts.partnerId,
+      signal: (o) => this.signalFor(o),
+    });
   }
 
   /**
@@ -612,6 +688,17 @@ export class WalletClient {
     this.credentials.set(wallet.toLowerCase(), credentials);
   }
 
+  /**
+   * Read `wallet` through a grant it gave your API key, instead of its login. It covers `status`, `orders`, `positions`,
+   * `perpOrders`, `perpPortfolio`, `bridgeQuote`, `routeQuote` and `tradePreview`, each only when the grant's `scopes`
+   * include it; every other call works as before. Pass undefined to stop. API key only.
+   */
+  useGrant(wallet: string, grant: Pick<WalletGrant, "id" | "scopes"> | undefined): void {
+    if (!this.apiKeyMode) throw new Error("a grant works only with the API key it was given to: pass `apiKey` instead of `partnerId`");
+    if (grant) this.heldGrants.set(wallet.toLowerCase(), { id: grant.id, scopes: [...grant.scopes] });
+    else this.heldGrants.delete(wallet.toLowerCase());
+  }
+
   /** Set the wallet up on every venue (or only `venues`). Safe to call again: what is done is skipped. */
   setup(wallet: string, opts: { venues?: Venue[] } & CallOptions = {}): Promise<SetupResult> {
     return this.run<SetupResult>(wallet, opts.venues ? { type: "setup", venues: opts.venues } : { type: "setup" }, opts);
@@ -624,17 +711,51 @@ export class WalletClient {
   }
 
   /**
-   * Preview: buy at the best all-in price across every venue the market is linked on. The wallet signs one order per
-   * venue, cheapest first. Done when at least one leg was placed; check each leg's `status` in the result. When none was
-   * placed it throws `ActionFailedError`, whose `step.result` still lists every leg.
+   * Buy or sell at the best all-in price across every venue the market is linked on. The wallet signs one order per
+   * venue, best first, then at most one resting order. Refused with `SafetyCheckError` before any signature when the plan
+   * breaks a price, size or time limit you gave. Done when at least one leg was placed; check each leg's `status` in the
+   * result. When none was placed it throws `ActionFailedError`, whose `step.result` still lists every leg.
+   * A deployment with routing off answers `403`.
    */
-  routedOrder(wallet: string, order: RoutedOrderInput, opts: RunActionOptions = {}): Promise<RoutedOrderResult> {
-    return this.run<RoutedOrderResult>(wallet, routedAction(order), opts);
+  async routedOrder(wallet: string, order: RoutedOrderInput, opts: RunActionOptions = {}): Promise<RoutedOrderResult> {
+    const step = await this.prepareRoutedOrder(wallet, order, opts);
+    return this.resumeAction(step, {
+      ...opts,
+      checkStep: async (next) => {
+        checkRoute(order, next);
+        await opts.checkStep?.(next);
+      },
+    });
   }
 
-  /** Start a route without signing, e.g. to display its plan in a separate review screen. */
-  prepareRoutedOrder(wallet: string, order: RoutedOrderInput, opts: CallOptions = {}): Promise<Step<RoutedOrderResult>> {
-    return this.startAction<RoutedOrderResult>(wallet, routedAction(order), opts);
+  /** Start a route without signing, e.g. to display its plan in a separate review screen. The plan is checked as in `routedOrder`. */
+  async prepareRoutedOrder(wallet: string, order: RoutedOrderInput, opts: CallOptions = {}): Promise<Step<RoutedOrderResult>> {
+    const step = await this.startAction<RoutedOrderResult>(wallet, routedAction(order), opts);
+    if (step.status === "needs_signature") checkRoute(order, step);
+    return step;
+  }
+
+  /** Price a routed order without placing it, or compare a perpetual's price across venues. Nothing is reserved. */
+  routeQuote(wallet: string, order: RouteQuoteInput, opts?: CallOptions): Promise<RouteQuote>;
+  routeQuote(wallet: string, perp: { product: "perpetual"; asset: string; side: Side; baseQuantity: string }, opts?: CallOptions): Promise<PerpPriceQuote>;
+  routeQuote(
+    wallet: string,
+    order: RouteQuoteInput | { product: "perpetual"; asset: string; side: Side; baseQuantity: string },
+    opts: CallOptions = {},
+  ): Promise<RouteQuote | PerpPriceQuote> {
+    const body = "product" in order ? order : quoteBody(order);
+    return this.callerRequest(wallet, "POST", `/v3/wallets/${encodeURIComponent(wallet)}/route-quote`, { body, signal: opts.signal }, true, "quote:read");
+  }
+
+  /**
+   * The unsigned orders a routed buy would place now, for a wallet that granted your API key `trade:prepare` (see
+   * `useGrant`). Nothing is reserved and nothing can be executed from it: trade through the wallet's own signature.
+   */
+  async tradePreview(wallet: string, order: TradePreviewInput, opts: CallOptions = {}): Promise<TradePreview> {
+    if (!this.grantFor(wallet, "trade:prepare")) throw new Error("tradePreview needs a grant with trade:prepare; pass it to useGrant first");
+    if (order.maxPrice === undefined && order.limitPrice === undefined) throw new Error("maxPrice or limitPrice is required");
+    const body = quoteBody(order);
+    return this.callerRequest(wallet, "POST", `/v3/wallets/${encodeURIComponent(wallet)}/trade-preview`, { body, signal: opts.signal }, false, "trade:prepare");
   }
 
   /** Price a Polymarket combo with a live maker quote. Nothing is signed. */
@@ -669,9 +790,20 @@ export class WalletClient {
     return this.run<CancelResult>(wallet, { type: "cancel", all: true }, opts);
   }
 
-  /** Whether the wallet can trade, and what it needs next. */
-  status(wallet: string, opts: { venue?: ExecutionComponents["schemas"]["WalletVenue"] } & CallOptions = {}): Promise<WalletStatus> {
-    return this.http.get<WalletStatus>(`/v3/wallets/${wallet}`, { venue: opts.venue }, undefined, this.signalFor(opts));
+  /** Whether the wallet can trade, and what it needs next. `include: "tempo"` adds its USDC.e on Tempo as `fundingSources`. */
+  status(wallet: string, opts: { venue?: ExecutionComponents["schemas"]["WalletVenue"]; include?: "tempo" } & CallOptions = {}): Promise<WalletStatus> {
+    const grant = this.grantFor(wallet, "balance:read");
+    return this.http.get<WalletStatus>(`/v3/wallets/${wallet}`, { venue: opts.venue, include: opts.include }, grant && grantHeaders(grant), this.signalFor(opts));
+  }
+
+  /**
+   * Let Permit2 move the wallet's Tempo USDC.e, once, so that it can fund trades and moves. Takes the `approvals` of a
+   * `TempoApprovalRequiredError` or of `status.fundingSources`, refuses anything but those two known calls, and sends each
+   * after the one before it is mined. The wallet pays the fee in USDC.e. Returns the transaction hashes.
+   */
+  approveTempo(wallet: string, approvals: readonly TempoTransaction[], opts: CallOptions = {}): Promise<string[]> {
+    const { provider, sponsor, timeoutMs, pollIntervalMs } = this;
+    return sendTempoApprovals(wallet, approvals, { provider, sponsor, timeoutMs, pollIntervalMs, signal: this.signalFor(opts) });
   }
 
   /** The wallet's orders; `open: true` for live orders only. Logs in first if there is no usable token. */
@@ -682,7 +814,37 @@ export class WalletClient {
   /** Like `orders`, plus `venueDetail` naming any venue that could not be read. */
   ordersPage(wallet: string, opts: OrdersQuery = {}): Promise<OrdersPage> {
     const query: Query = { open: opts.open ? "true" : undefined, limit: opts.limit, venue: opts.venue };
-    return this.callerRequest<OrdersPage>(wallet, "GET", `/v3/wallets/${wallet}/orders`, { query, signal: opts.signal }, true);
+    return this.callerRequest<OrdersPage>(wallet, "GET", `/v3/wallets/${wallet}/orders`, { query, signal: opts.signal }, true, "trade:read");
+  }
+
+  /**
+   * Every Polymarket order and fill recorded in a past window of at most 24 hours, for reconciling after an outage.
+   * `until` is exclusive. It reads all pages of one snapshot; when a snapshot expires midway it takes one fresh one. A
+   * window with over 1,000 records answers `409`: use a shorter one.
+   */
+  async orderRecovery(wallet: string, window: { from: Date | string; until: Date | string }, opts: CallOptions = {}): Promise<OrderRecovery> {
+    for (let fresh = true; ; fresh = false) {
+      try {
+        let page = await this.orderRecoveryPage(wallet, window, opts);
+        const { snapshotId, from, until, records } = page;
+        while (page.nextCursor) {
+          page = await this.orderRecoveryPage(wallet, { cursor: page.nextCursor }, opts);
+          records.push(...page.records);
+        }
+        return { snapshotId, from, until, records };
+      } catch (e) {
+        if (!fresh || !(e instanceof KairosError) || e.status !== 410) throw e;
+      }
+    }
+  }
+
+  /**
+   * One page of `orderRecovery`, up to 100 records. Start with a window, then pass `nextCursor` alone until it is null.
+   * A snapshot lasts two minutes, and a new one for the wallet replaces it: a cursor then answers `410`.
+   */
+  orderRecoveryPage(wallet: string, at: { from: Date | string; until: Date | string } | { cursor: string }, opts: CallOptions = {}): Promise<OrderRecoveryPage> {
+    const query: Query = "cursor" in at ? { cursor: at.cursor } : { from: isoTime(at.from), until: isoTime(at.until) };
+    return this.callerRequest(wallet, "GET", `/v3/wallets/${encodeURIComponent(wallet)}/orders/recovery`, { query, signal: opts.signal }, !this.apiKeyMode);
   }
 
   /** The wallet's positions on every venue (or one). Logs in first if there is no usable token. */
@@ -692,7 +854,7 @@ export class WalletClient {
 
   /** Like `positions`, plus `venueDetail` naming any venue that could not be read. */
   positionsPage(wallet: string, opts: { venue?: Venue } & CallOptions = {}): Promise<PositionsPage> {
-    return this.callerRequest<PositionsPage>(wallet, "GET", `/v3/wallets/${wallet}/positions`, { query: { venue: opts.venue }, signal: opts.signal }, true);
+    return this.callerRequest<PositionsPage>(wallet, "GET", `/v3/wallets/${wallet}/positions`, { query: { venue: opts.venue }, signal: opts.signal }, true, "position:read");
   }
 
   /** The wallet's perpetual orders. In partner mode, logs in first if there is no usable token. */
@@ -710,6 +872,7 @@ export class WalletClient {
       wallet,
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-orders`,
       { query, signal: opts.signal },
+      "trade:read",
     );
   }
 
@@ -722,10 +885,11 @@ export class WalletClient {
       wallet,
       `/v3/wallets/${encodeURIComponent(wallet)}/perp-portfolio`,
       { query: { venue: opts.venue }, signal: opts.signal },
+      "position:read",
     );
   }
 
-  /** Status of a perpetual margin transfer. In partner mode, logs in first if there is no usable token. */
+  /** Status of a perpetual margin transfer, such as a `move` that ran as `perpDeposit` or `perpWithdraw`. In partner mode, logs in first if there is no usable token. */
   perpTransfer(
     wallet: string,
     id: string,
@@ -738,7 +902,7 @@ export class WalletClient {
     );
   }
 
-  /** Status of a wallet withdrawal. In partner mode, logs in first if there is no usable token. */
+  /** Status of a wallet withdrawal, such as a `move` that ran as `withdraw`. In partner mode, logs in first if there is no usable token. */
   withdrawal(
     wallet: string,
     id: string,
@@ -753,7 +917,7 @@ export class WalletClient {
     );
   }
 
-  /** Preview a cross-chain bridge quote for funding the wallet. Logs in first if there is no usable token. */
+  /** Compare bridge prices between two venues. For display only: `quoteMove` prices a transfer you can run. Logs in first if there is no usable token. */
   bridgeQuote(
     wallet: string,
     body: ExecutionOperations["previewWalletBridge"]["requestBody"]["content"]["application/json"],
@@ -765,15 +929,42 @@ export class WalletClient {
       `/v3/wallets/${encodeURIComponent(wallet)}/bridge-quote`,
       { body, signal: opts.signal },
       true,
+      "quote:read",
     );
+  }
+
+  /** Price a move of collateral between the wallet's own venue accounts, or out to the wallet. Good for about three minutes. */
+  async quoteMove(wallet: string, input: MoveQuoteInput, opts: CallOptions = {}): Promise<MoveQuote> {
+    const path = `/v3/wallets/${encodeURIComponent(wallet)}/moves/quote`;
+    const { reply, node } = await this.onVenueNode<Omit<MoveQuote, "request" | "node">>(wallet, "POST", path, { body: input, signal: opts.signal });
+    return { ...reply, request: { ...input }, ...(node ? { node } : {}) };
+  }
+
+  /**
+   * Run a quoted move: the wallet signs each request, after it is checked against the quote. Collateral only moves between
+   * the wallet's own accounts. When this throws with `outcomeUnknown` true, or loses its connection, the move may still
+   * finish: read `getAction(error.step.id)`, or call `move` again with the same quote, before asking for a new one.
+   */
+  async move(wallet: string, quote: MoveQuote, opts: MoveOptions = {}): Promise<MoveOutcome> {
+    if (quote.node && quote.node !== this.baseOrigin) {
+      if (!this.trustedCellOrigins.has(quote.node)) throw new Error("this quote names an executor that is not trusted");
+      return this.regionalClient(quote.node).move(wallet, { ...quote, node: undefined }, opts);
+    }
+    const checkStep = moveChecker(quote, wallet, { ...opts, sponsored: !!this.sponsor });
+    const step = await this.startAction(wallet, { type: "move", quoteId: quote.quoteId }, opts);
+    const result = await this.resumeAction(step, { signal: opts.signal, checkStep });
+    return { id: step.id, type: step.type, result } as MoveOutcome;
   }
 
   /**
    * A request that proves who is calling. With `siwe`, it carries the wallet's login token, logging in first when there is
    * no usable one and once more on a 401. Without it (API-key mode) the key is the proof; a token already held is still sent.
    */
-  private async callerRequest<T>(wallet: string, method: "GET" | "POST", path: string, opts: RequestOptions = {}, siwe: boolean): Promise<T> {
+  private async callerRequest<T>(wallet: string, method: "GET" | "POST", path: string, opts: RequestOptions = {}, siwe: boolean, scope?: GrantScope): Promise<T> {
     const signal = this.signalFor(opts);
+    const grant = scope && this.grantFor(wallet, scope);
+    // A grant stands alone: the server refuses it beside a login, and a refusal must not fall back to wider access.
+    if (grant) return this.http.request<T>(method, path, { ...opts, signal, headers: { ...opts.headers, ...grantHeaders(grant) } });
     const send = (c?: WalletCredentials) => this.http.request<T>(method, path, { ...opts, signal, headers: { ...opts.headers, ...(c ? authHeaders(c) : {}) } });
     let credentials = this.usableCredentials(wallet);
     if (!siwe) return send(credentials);
@@ -788,18 +979,23 @@ export class WalletClient {
     }
   }
 
-  private async perpRead<T>(wallet: string, path: string, opts: RequestOptions): Promise<T> {
+  private async perpRead<T>(wallet: string, path: string, opts: RequestOptions, scope?: GrantScope): Promise<T> {
+    return (await this.onVenueNode<T>(wallet, "GET", path, opts, scope)).reply;
+  }
+
+  /** A request the base URL may answer with the regional executor to ask instead; `node` names it when it did. */
+  private async onVenueNode<T>(wallet: string, method: "GET" | "POST", path: string, opts: RequestOptions, scope?: GrantScope): Promise<{ reply: T; node?: string }> {
     const request: RequestOptions = { ...opts, redirect: "error" };
     try {
-      return await this.callerRequest<T>(wallet, "GET", path, request, !this.apiKeyMode);
+      return { reply: await this.callerRequest<T>(wallet, method, path, request, !this.apiKeyMode, scope) };
     } catch (error) {
       if (!(error instanceof KairosError) || error.status !== 503 || error.code) throw error;
-      // Wallet perp owner hints use a top-level cell_url on an uncoded 503.
+      // Wallet perp owner hints use a top-level cell_url on an uncoded 503. Grants work on the base URL only.
       const hint = error.body as { cell_url?: unknown; error_details?: unknown } | null;
       const origin = hint?.cell_url;
       if (hint?.error_details !== undefined || typeof origin !== "string" || origin === this.baseOrigin ||
-          !this.trustedCellOrigins.has(origin)) throw error;
-      return this.regionalClient(origin).callerRequest<T>(wallet, "GET", path, request, !this.apiKeyMode);
+          !this.trustedCellOrigins.has(origin) || (scope && this.grantFor(wallet, scope))) throw error;
+      return { reply: await this.regionalClient(origin).callerRequest<T>(wallet, method, path, request, !this.apiKeyMode), node: origin };
     }
   }
 
@@ -821,6 +1017,11 @@ export class WalletClient {
   private usableCredentials(wallet: string): WalletCredentials | undefined {
     const c = this.credentials.get(wallet.toLowerCase());
     return c && Date.parse(c.expiresAt) > Date.now() + 60_000 ? c : undefined;
+  }
+
+  private grantFor(wallet: string, scope: GrantScope): Pick<WalletGrant, "id" | "scopes"> | undefined {
+    const grant = this.heldGrants.get(wallet.toLowerCase());
+    return grant?.scopes.includes(scope) ? grant : undefined;
   }
 
   private signalFor(opts?: CallOptions): AbortSignal | undefined {
@@ -886,6 +1087,8 @@ export class WalletClient {
           let answer = retry?.request === key ? retry.answer : undefined;
           retry = undefined;
           if (!answer) {
+            if (step.type === "move" && !opts.checkStep) throw new ActionFailedError({ ...step, error: "run a move with `move`, which checks what it signs" });
+            await opts.checkStep?.(step);
             this.onStep?.(step);
             const open = step;
             answer = this.sponsor && sendsTransactions(open.request!.method)
@@ -961,9 +1164,58 @@ function actionPath(id: string): string {
 }
 
 function routedAction(order: RoutedOrderInput): Extract<Action, { type: "routedOrder" }> {
-  const { market, size, maxPrice, ...rest } = order;
-  const limit = maxPrice === undefined ? {} : { maxPrice: String(maxPrice) };
-  return { type: "routedOrder", market: marketRef(market), ...rest, size: String(size), ...limit };
+  return { type: "routedOrder", ...routeBody(order) };
+}
+
+/** A route's wire fields, with the server's rules on combining them checked first. */
+function routeBody<T extends Omit<RoutedOrderInput, "side">>(order: T) {
+  const { market, size, maxPrice, limitPrice, ...rest } = order;
+  const tif = order.timeInForce ?? "FAK";
+  const rests = tif === "GTC" || tif === "GTD";
+  if (rests && limitPrice === undefined) throw new Error("GTC and GTD need a limitPrice");
+  if (order.postOnly && !rests) throw new Error("postOnly needs timeInForce GTC or GTD");
+  if ((tif === "GTD") !== (order.expiresAt !== undefined)) throw new Error("expiresAt is required with GTD and only with GTD");
+  const cap = maxPrice === undefined ? {} : { maxPrice: String(maxPrice) };
+  const limit = limitPrice === undefined ? {} : { limitPrice: String(limitPrice) };
+  return { market: marketRef(market), ...rest, size: String(size), ...cap, ...limit };
+}
+
+function quoteBody({ funding, ...order }: Omit<RouteQuoteInput, "side">) {
+  return { ...routeBody(order), ...(funding ? { funding: fundingWire(funding) } : {}) };
+}
+
+// Shares: venues round a leg to their own lot, so a total may differ from the request by a hair.
+const SHARE_DUST = units("0.01", 18);
+
+/** Refuse a routed plan that breaks what was asked for: side, price, size, or what may rest and for how long. */
+function checkRoute(order: RoutedOrderInput, step: Step): void {
+  const refuse = (why: string): never => {
+    throw new SafetyCheckError(`refusing to sign routed order ${step.id}: ${why}`, step);
+  };
+  const { route } = step;
+  if (!route) return refuse("it shows no plan");
+  const side = order.side ?? "buy";
+  const tif = order.timeInForce ?? "FAK";
+  if (route.side !== undefined && route.side !== side) refuse(`it is a ${route.side}`);
+  let total = 0n;
+  let resting = 0;
+  for (const leg of route.legs) {
+    const price = units(leg.price, 18);
+    for (const limit of [order.limitPrice, order.maxPrice]) {
+      if (limit === undefined) continue;
+      const bound = units(String(limit), 18);
+      if (side === "buy" ? price > bound : price < bound) refuse(`its ${leg.venue} order at ${leg.price} breaks your limit ${limit}`);
+    }
+    total += units(side === "buy" ? (leg.delivered ?? leg.size) : leg.size, 18);
+    if (leg.timeInForce === "GTC" || leg.timeInForce === "GTD") {
+      resting++;
+      if (leg.timeInForce !== tif) refuse(`its ${leg.venue} order would rest as ${leg.timeInForce}`);
+      if (order.postOnly && !leg.postOnly) refuse(`its ${leg.venue} order is not post-only`);
+    } else if (order.postOnly) refuse(`its ${leg.venue} order would take liquidity`);
+    if (typeof leg.expiresAt === "number" && !(order.expiresAt !== undefined && leg.expiresAt <= order.expiresAt)) refuse(`its ${leg.venue} order expires at another time`);
+  }
+  if (resting > 1) refuse("it rests more than one order");
+  if (total > units(String(order.size), 18) + SHARE_DUST) refuse(`it is for more than ${order.size} shares`);
 }
 
 function isBusy(e: unknown): boolean {
@@ -985,6 +1237,14 @@ function noBatchSent(method: string, e: unknown): boolean {
   if (method === "wallet_sendCalls") return !isUserRejection(e);
   const code = (e as { code?: number })?.code;
   return code === 4200 || code === -32601 || code === 4100;
+}
+
+function isoTime(at: Date | string): string {
+  return typeof at === "string" ? at : at.toISOString();
+}
+
+function grantHeaders(grant: Pick<WalletGrant, "id">): Record<string, string> {
+  return { "x-kairos-grant-id": grant.id };
 }
 
 function authHeaders(c: WalletCredentials): Record<string, string> {

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { WalletClient, type SponsoredTransaction } from "../src/index.ts";
+import { KAIROS_FEE_TREASURY, WalletClient, type SponsoredTransaction } from "../src/index.ts";
 import { sendSponsored, sponsoredCalls } from "../src/common.ts";
 import { CHECKSUMMED, fakeFetch, fakeWallet, loginRoutes, type Call } from "./helpers.ts";
 
@@ -115,7 +115,7 @@ test("sponsored: a sponsor failure stops before the next call and posts nothing"
 
 test("sponsored: Predict.fun fee settlements are sent by the sponsor", async () => {
   const USDT = "0x55d398326f99059ff775485246999027b3197955";
-  const TREASURY = "0x3333333333333333333333333333333333333333";
+  const TREASURY = KAIROS_FEE_TREASURY.toLowerCase();
   const W = CHECKSUMMED.toLowerCase();
   const data = "0xa9059cbb" + TREASURY.slice(2).padStart(64, "0") + (12500000n).toString(16).padStart(64, "0");
   const base = {

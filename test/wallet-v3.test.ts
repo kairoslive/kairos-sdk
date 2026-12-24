@@ -332,7 +332,8 @@ test("routedOrder: sends one routedOrder action, signs each leg on its venue's c
 
 test("routedOrder: busy on a leg's answer, then the next leg is open: the wallet signs the new leg, the old answer is not re-sent", async () => {
   const request = (n: number) => ({ method: "eth_signTypedData_v4", params: [WALLET, `{"leg":${n}}`] });
-  const leg = (index: number) => step({ id: "r1", type: "routed_order", status: "needs_signature", request: request(index), leg: { index, of: 2 } });
+  const route = { linkId: "l1", linkTitle: "T", requested: "1", planned: "1", unfilled: "0", blendedEffective: "0.3", stop: "filled", legs: [], notes: [] };
+  const leg = (index: number) => step({ id: "r1", type: "routed_order", status: "needs_signature", request: request(index), route, leg: { index, of: 2 } });
   let answers = 0;
   const { impl, calls } = fakeFetch([
     (c) => (c.method === "POST" && c.path === "/v3/actions" ? [200, leg(1)] : undefined),

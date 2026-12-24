@@ -1,4 +1,4 @@
-// On-chain intents (/v3/onchain-intents), preview: split, merge or redeem a Polymarket position from the wallet's
+// On-chain intents (/v3/onchain-intents): split, merge or redeem a Polymarket position from the wallet's
 // deposit wallet. Kairos builds the calls, the wallet signs twice (no gas), Kairos submits and verifies the finalized result.
 
 import {
@@ -145,7 +145,7 @@ export interface OnchainRunOptions extends OnchainWaitOptions {
 }
 
 /**
- * Preview: staging only for now. Polymarket binary markets on Polygon; the wallet must be set up on Polymarket.
+ * Polymarket binary markets on Polygon; the wallet must be set up on Polymarket.
  * Requests carry the wallet's login token (partner id) or your API key, which must own the wallet.
  */
 export class OnchainIntentsClient {

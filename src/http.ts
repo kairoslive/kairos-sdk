@@ -1,11 +1,16 @@
 // Shared HTTP transport: JSON in, JSON out, one error type.
 
+import type { components } from "./openapi/execution.ts";
+
 export type HttpMethod = "GET" | "POST" | "DELETE" | "PATCH" | "PUT";
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Server codes meaning a request may have taken effect even though it did not answer cleanly. */
-const UNKNOWN_CODES = new Set(["ORDER_OUTCOME_UNKNOWN", "CANCEL_OUTCOME_UNKNOWN", "PERP_OUTCOME_UNKNOWN"]);
+export const UNKNOWN_CODES: ReadonlySet<string> = new Set([
+  "ORDER_OUTCOME_UNKNOWN", "CANCEL_OUTCOME_UNKNOWN", "PERP_OUTCOME_UNKNOWN",
+  "PERPS_SETUP_OUTCOME_UNKNOWN", "PERPS_FUNDING_OUTCOME_UNKNOWN", "WITHDRAW_OUTCOME_UNKNOWN",
+]);
 
 /** A non-2xx response. `status` is the HTTP status; `body` is the parsed JSON, or the raw text when it is not JSON. */
 export class KairosError extends Error {
@@ -38,21 +43,43 @@ export class KairosError extends Error {
 }
 
 /**
- * `409` with code `FEE_SETTLEMENT_REQUIRED`: the wallet owes at least the settlement threshold in trading fees.
- * Pay with `wallet.fees.settle(wallet, venue)`, then retry. Amounts are integer strings in the asset's base units.
+ * `409` with code `FEE_SETTLEMENT_REQUIRED`: the wallet's unpaid trading fees must be settled first. Pay with
+ * `wallet.fees.settleAll(wallet)`, then retry. The debt is reported one of two ways, never both: per venue
+ * (`assetKey`, `owedRaw`, `thresholdRaw`), or as one USD total (`unifiedOwedMicroUsd`, `thresholdMicroUsd`).
  */
 export class FeeSettlementRequiredError extends KairosError {
   /** `evm:<chainId>:<token>`: the collateral the fees are owed in. */
-  readonly assetKey: string;
-  readonly owedRaw: string;
-  readonly thresholdRaw: string;
+  readonly assetKey: string | undefined;
+  /** Integer strings in the asset's base units. */
+  readonly owedRaw: string | undefined;
+  readonly thresholdRaw: string | undefined;
+  /** Integer strings in millionths of a dollar. */
+  readonly unifiedOwedMicroUsd: string | undefined;
+  readonly thresholdMicroUsd: string | undefined;
 
   constructor(status: number, message: string, body: Record<string, unknown>) {
     super(status, message, body);
     this.name = "FeeSettlementRequiredError";
-    this.assetKey = String(body.assetKey ?? "");
-    this.owedRaw = String(body.owedRaw ?? "");
-    this.thresholdRaw = String(body.thresholdRaw ?? "");
+    const text = (key: string) => (body[key] === undefined || body[key] === null ? undefined : String(body[key]));
+    this.assetKey = text("assetKey");
+    this.owedRaw = text("owedRaw");
+    this.thresholdRaw = text("thresholdRaw");
+    this.unifiedOwedMicroUsd = text("unifiedOwedMicroUsd");
+    this.thresholdMicroUsd = text("thresholdMicroUsd");
+  }
+}
+
+/**
+ * `409` with code `TEMPO_APPROVAL_REQUIRED`: the wallet has not let Permit2 move its Tempo USDC.e yet. Send `approvals`
+ * once with `wallet.approveTempo(wallet, error.approvals)`, then ask again with a new idempotency key or quote.
+ */
+export class TempoApprovalRequiredError extends KairosError {
+  readonly approvals: components["schemas"]["WalletTempoApprovals"];
+
+  constructor(status: number, message: string, body: Record<string, unknown>) {
+    super(status, message, body);
+    this.name = "TempoApprovalRequiredError";
+    this.approvals = Array.isArray(body.approvals) ? body.approvals : [];
   }
 }
 
@@ -123,6 +150,7 @@ export type Query = Record<string, QueryValue | readonly QueryValue[] | undefine
 
 function httpError(status: number, message: string, body: unknown, retryAfterSeconds?: number): KairosError {
   if (bodyCode(body) === "FEE_SETTLEMENT_REQUIRED") return new FeeSettlementRequiredError(status, message, body as Record<string, unknown>);
+  if (bodyCode(body) === "TEMPO_APPROVAL_REQUIRED") return new TempoApprovalRequiredError(status, message, body as Record<string, unknown>);
   return new KairosError(status, message, body, retryAfterSeconds);
 }
 
