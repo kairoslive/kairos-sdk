@@ -36,10 +36,8 @@ import { BNB_USDT, BridgeCheck, HYPERCORE_USDC, depositWalletsOf, type ApproveDe
 import { CONTRACT_DOMAIN as EIP712_DOMAIN, sameTypes, type TypeTable } from "./typed-data.ts";
 import type { RoutePlan, Side, TimeInForce, Venue, WalletContext } from "./wallets.ts";
 import {
-  CTF_EXCHANGE_V1_LOWER,
   CTF_EXCHANGE_V2_LOWER,
   EXCHANGE_V3_LOWER,
-  NEG_RISK_CTF_EXCHANGE_V1_LOWER,
   NEG_RISK_CTF_EXCHANGE_V2_LOWER,
   PUSD_LOWER,
 } from "./signing/polymarket-contracts.generated.ts";
@@ -706,34 +704,56 @@ export function tradePlanAuthorization(plan: TradePlan, chainId: bigint): Eip119
 
 const PLAN_PURPOSES = new Set(["plan", "trade", "funding", "second_funding"]);
 const VENUE_CHAINS: Record<Venue, readonly bigint[]> = { polymarket: [137n], predictfun: [56n], hyperliquid: [42161n, 421614n] };
-const POLYMARKET_EXCHANGES = [CTF_EXCHANGE_V2_LOWER, NEG_RISK_CTF_EXCHANGE_V2_LOWER, CTF_EXCHANGE_V1_LOWER, NEG_RISK_CTF_EXCHANGE_V1_LOWER];
 const SHARE_DECIMALS = { polymarket: 6, predictfun: 18 } as const;
 type SellVenue = keyof typeof SHARE_DECIMALS;
-const PREDICTFUN_EXCHANGES = [
+export const PREDICTFUN_EXCHANGES = [
   "0x8bc070bedab741406f4b1eb65a72bee27894b689",
   "0x365fb81bd4a24d6303cd2f19c349de6894d8d58a",
   "0x6beb5a40c032afc305961162d8204cda16decfa5",
   "0x8a289d458f5a134ba40015085a8f50ffb681b41d",
 ];
+export function isKnownPolymarketExchange(exchange: string, version: unknown): boolean {
+  return version === "3"
+    ? exchange === EXCHANGE_V3_LOWER
+    : version === "2" && (exchange === CTF_EXCHANGE_V2_LOWER || exchange === NEG_RISK_CTF_EXCHANGE_V2_LOWER);
+}
 const UINT256_LIMIT = 1n << 256n;
+const DECIMAL_UINT = /^(0|[1-9][0-9]*)$/;
 const ZERO_BYTES32 = "0x" + "00".repeat(32);
 const ORDER_PREFIX = [["salt", "uint256"], ["maker", "address"], ["signer", "address"]] as const;
 const ORDER_AMOUNTS = [["tokenId", "uint256"], ["makerAmount", "uint256"], ["takerAmount", "uint256"]] as const;
 const ORDER_SIDE = [["side", "uint8"], ["signatureType", "uint8"]] as const;
-const SELL_TYPES: Record<SellVenue, TypeTable> = {
-  polymarket: {
-    EIP712Domain: EIP712_DOMAIN,
-    TypedDataSign: [["contents", "Order"], ...EIP712_DOMAIN, ["salt", "bytes32"]],
-    Order: [...ORDER_PREFIX, ...ORDER_AMOUNTS, ...ORDER_SIDE, ["timestamp", "uint256"], ["metadata", "bytes32"], ["builder", "bytes32"]],
-  },
-  predictfun: {
-    EIP712Domain: EIP712_DOMAIN,
-    Order: [
-      ...ORDER_PREFIX, ["taker", "address"], ...ORDER_AMOUNTS,
-      ["expiration", "uint256"], ["nonce", "uint256"], ["feeRateBps", "uint256"], ...ORDER_SIDE,
-    ],
-  },
+const POLYMARKET_ORDER_FIELDS = [...ORDER_PREFIX, ...ORDER_AMOUNTS, ...ORDER_SIDE, ["timestamp", "uint256"], ["metadata", "bytes32"], ["builder", "bytes32"]] as const;
+export const POLYMARKET_DEPOSIT_ORDER_TYPES: TypeTable = {
+  EIP712Domain: EIP712_DOMAIN,
+  TypedDataSign: [["contents", "Order"], ...EIP712_DOMAIN, ["salt", "bytes32"]],
+  Order: POLYMARKET_ORDER_FIELDS,
 };
+export const POLYMARKET_DIRECT_ORDER_TYPES: TypeTable = {
+  EIP712Domain: EIP712_DOMAIN,
+  Order: POLYMARKET_ORDER_FIELDS,
+};
+export const PREDICTFUN_ORDER_TYPES: TypeTable = {
+  EIP712Domain: EIP712_DOMAIN,
+  Order: [
+    ...ORDER_PREFIX, ["taker", "address"], ...ORDER_AMOUNTS,
+    ["expiration", "uint256"], ["nonce", "uint256"], ["feeRateBps", "uint256"], ...ORDER_SIDE,
+  ],
+};
+export const HYPERLIQUID_PLACE_ORDER_TYPES: TypeTable = {
+  EIP712Domain: [["name", "string"], ["version", "string"], ["chainId", "uint256"]],
+  PlaceOrder: [
+    ["wallet", "address"], ["market", "string"], ["outcome", "string"], ["side", "string"],
+    ["price", "string"], ["size", "string"], ["timeInForce", "string"], ["postOnly", "bool"],
+    ["action", "string"], ["expiresAt", "uint256"],
+  ],
+};
+function rawUint(value: unknown, label: string, refuse: Refuse): bigint {
+  if (typeof value !== "string" || !DECIMAL_UINT.test(value)) refuse(`${label} is malformed`);
+  const n = BigInt(value as string);
+  if (n >= UINT256_LIMIT) refuse(`${label} is malformed`);
+  return n;
+}
 function isSellVenue(venue: string): venue is SellVenue {
   return venue === "polymarket" || venue === "predictfun";
 }
@@ -771,30 +791,42 @@ function checkPrepared(plan: TradePlan, body: ApprovedTerms, opts: SignTradePlan
 
   const want = body.order;
   const got = plan.order;
+  if (!got || typeof got !== "object") refuse("its order is malformed");
   const venue = want.market.includes(":") ? want.market.split(":")[0].toLowerCase() : "polymarket";
   if (plan.venue !== venue) refuse(`venue changed to ${plan.venue}`);
+  const tradingWallet = typeof plan.tradingWallet === "string" ? plan.tradingWallet.toLowerCase() : "";
+  const allowedTradingWallets = plan.venue === "polymarket" ? [body.wallet, ...depositWalletsOf(body.wallet)] : [body.wallet];
+  if (!allowedTradingWallets.includes(tradingWallet)) refuse("it uses another trading wallet");
   if (!same(got.market, want.market)) refuse(`market changed to ${got.market}`);
   if (got.side !== want.side) refuse(`side changed to ${got.side}`);
   if (got.price !== want.price) refuse(`price changed to ${got.price}`);
   if (got.size !== want.size) refuse(`size changed to ${got.size}`);
   if (got.postOnly !== want.postOnly) refuse("postOnly changed");
   if (want.clientOrderId !== undefined && got.clientOrderId !== want.clientOrderId) refuse("clientOrderId changed");
-  const outcomeOk = got.outcome.trim().toLowerCase() === want.outcome.trim().toLowerCase() || (plan.venue === "hyperliquid" && /^#\d+$/.test(got.outcome));
+  const outcomeOk = typeof got.outcome === "string" && (got.outcome.trim().toLowerCase() === want.outcome.trim().toLowerCase() || (plan.venue === "hyperliquid" && /^#\d+$/.test(got.outcome)));
   if (!outcomeOk) refuse(`outcome changed to ${got.outcome}`);
   const sessionBound = plan.venue === "predictfun" && want.timeInForce === "GTC" && got.timeInForce === "GTD" && !!got.expiresAt;
   if (got.timeInForce !== want.timeInForce && !sessionBound) refuse(`timeInForce changed to ${got.timeInForce}`);
   if (want.expiresAt) {
-    if (!got.expiresAt || Date.parse(got.expiresAt) > Date.parse(want.expiresAt)) refuse("expiresAt is later than requested");
-  } else if (got.expiresAt && !sessionBound) refuse("an expiry was added");
-  if (Date.parse(plan.tradeSubmitBefore) > Date.parse(body.tradeSubmitBefore)) refuse("tradeSubmitBefore is later than requested");
-  if (!(Date.parse(plan.executeBefore) <= Date.parse(plan.tradeSubmitBefore))) refuse("executeBefore is after tradeSubmitBefore");
+    const gotExp = got.expiresAt ? Date.parse(got.expiresAt) : Number.NaN;
+    if (!(Number.isFinite(gotExp) && gotExp <= Date.parse(want.expiresAt))) refuse("expiresAt is later than requested");
+  } else if (got.expiresAt && (!sessionBound || !Number.isFinite(Date.parse(got.expiresAt)))) refuse("an expiry was added");
+  const tradeSubmitBefore = Date.parse(plan.tradeSubmitBefore);
+  const executeBefore = Date.parse(plan.executeBefore);
+  if (!(Number.isFinite(tradeSubmitBefore) && tradeSubmitBefore <= Date.parse(body.tradeSubmitBefore))) refuse("tradeSubmitBefore is later than requested");
+  if (!(Number.isFinite(executeBefore) && executeBefore <= tradeSubmitBefore)) refuse("executeBefore is after tradeSubmitBefore");
 
   const b = plan.tradeBudget;
   const debit = got.side === "sell" ? checkSellBudget(plan, refuse) : checkBuyBudget(plan, refuse);
   if (opts.maxDebitRaw !== undefined && debit > BigInt(opts.maxDebitRaw)) refuse(`it could debit ${b.maxDebitRaw}, over maxDebitRaw ${String(opts.maxDebitRaw)}`);
 
-  const deps = (plan.ctfDependencies ?? []).map((d) => d.intent.intentId);
+  if (plan.ctfDependencies !== undefined && !Array.isArray(plan.ctfDependencies)) refuse("its on-chain prerequisites are malformed");
+  const deps = (plan.ctfDependencies ?? []).map((d) => {
+    if (!d?.intent || typeof d.intent.intentId !== "string") refuse("its on-chain prerequisites are malformed");
+    return d.intent.intentId;
+  });
   if (JSON.stringify(deps) !== JSON.stringify(body.ctfDependencies ?? [])) refuse("its on-chain prerequisites differ");
+  if (!Array.isArray(plan.requests)) refuse("its requests are malformed");
 
   // Every request is bound into planHash and the plan authorization; recompute both rather than trust them.
   for (const req of plan.requests) {
@@ -815,7 +847,13 @@ function checkPrepared(plan: TradePlan, body: ApprovedTerms, opts: SignTradePlan
     const doc = typedDoc(req.request);
     if (!doc || uintValue(doc.domain?.chainId) === undefined || uintValue(doc.domain?.chainId) !== uintValue(req.chainId)) refuse(`request ${req.id} signs for another chain`);
   }
-  if (tradePlanHash(plan) !== plan.planHash) refuse("its planHash does not match the plan");
+  let computedPlanHash: string | undefined;
+  try {
+    computedPlanHash = tradePlanHash(plan);
+  } catch {
+    refuse("its plan payload is malformed");
+  }
+  if (computedPlanHash !== plan.planHash) refuse("its planHash does not match the plan");
   const consents = plan.requests.filter((r) => r.purpose === "plan");
   const trades = plan.requests.filter((r) => r.purpose === "trade");
   if (consents.length !== 1 || trades.length !== 1) refuse("it needs exactly one plan authorization and one trade");
@@ -839,7 +877,10 @@ function checkFunding(plan: TradePlan, body: ApprovedTerms, refuse: Refuse): Bri
   if (plan.secondFunding && !plan.funding) refuse("it has a second funding source without a first");
   const unused = [...body.funding];
   const deposits: BridgeDeposit[] = [];
+  const seenQuotes = new Set<string>();
+  const seenProviderIds = new Set<string>();
   let arriving = 0n;
+  const planSubmitMs = Date.parse(plan.tradeSubmitBefore);
   for (const [purpose, f] of sources) {
     const requests = plan.requests.filter((r) => r.purpose === purpose);
     if (!f) {
@@ -849,17 +890,37 @@ function checkFunding(plan: TradePlan, body: ApprovedTerms, refuse: Refuse): Bri
     const at = unused.findIndex((s) => s.sourceChainId === f.sourceChainId && sameHex(s.sourceToken, f.sourceToken));
     if (at < 0) refuse(`it takes ${purpose} that was not approved, from chain ${f.sourceChainId}`);
     const [cap] = unused.splice(at, 1);
-    const amount = BigInt(f.amountInRaw);
-    if (amount <= 0n || amount > BigInt(cap.maxAmountRaw)) refuse(`its ${purpose} exceeds maxAmountRaw`);
-    if (BigInt(f.maxGasCostRaw) > BigInt(cap.maxGasCostRaw) || f.slippageBps > cap.slippageBps) refuse(`its ${purpose} exceeds the approved limits`);
+    if (typeof f.quoteId !== "string" || !f.quoteId.trim() || seenQuotes.has(f.quoteId)) refuse(`its ${purpose} quoteId is missing or repeated`);
+    if (typeof f.providerRequestId !== "string" || !f.providerRequestId.trim() || seenProviderIds.has(f.providerRequestId.toLowerCase())) {
+      refuse(`its ${purpose} providerRequestId is missing or repeated`);
+    }
+    seenQuotes.add(f.quoteId);
+    seenProviderIds.add(f.providerRequestId.toLowerCase());
+    const amount = rawUint(f.amountInRaw, `${purpose} amountInRaw`, refuse);
+    const maxAmount = BigInt(cap.maxAmountRaw);
+    if (amount <= 0n || amount > maxAmount) refuse(`its ${purpose} exceeds maxAmountRaw`);
+    if (rawUint(f.maxAmountRaw, `${purpose} maxAmountRaw`, refuse) > maxAmount) refuse(`its ${purpose} exceeds maxAmountRaw`);
+    const gasCost = rawUint(f.maxGasCostRaw, `${purpose} maxGasCostRaw`, refuse);
+    if (gasCost > BigInt(cap.maxGasCostRaw) || !Number.isInteger(f.slippageBps) || f.slippageBps < 0 || f.slippageBps > cap.slippageBps) {
+      refuse(`its ${purpose} exceeds the approved limits`);
+    }
     const pusd = f.sourceChainId === "137" && sameHex(f.sourceToken, PUSD_LOWER);
     // A failed bridge refunds whoever paid: the wallet, or for pUSD its deposit wallet.
     const holders = pusd ? depositWalletsOf(body.wallet) : [body.wallet];
     if (!sameHex(f.recipient, plan.tradingWallet) || !holders.some((h) => sameHex(h, f.refundRecipient))) refuse(`its ${purpose} pays or refunds another address`);
-    if (canonicalJson(f.destination) !== canonicalJson(plan.tradeBudget.collateral)) refuse(`its ${purpose} delivers another asset`);
-    if (BigInt(f.minimumArrivalRaw) < BigInt(f.requiredArrivalRaw)) refuse(`its ${purpose} may arrive short`);
-    if (!(Date.parse(f.fundingSubmitBefore) <= Date.parse(plan.tradeSubmitBefore))) refuse(`its ${purpose} may be sent after the trade deadline`);
-    arriving += BigInt(f.minimumArrivalRaw);
+    let sameDestination = false;
+    try {
+      sameDestination = canonicalJson(f.destination) === canonicalJson(plan.tradeBudget.collateral);
+    } catch {
+      sameDestination = false;
+    }
+    if (!sameDestination) refuse(`its ${purpose} delivers another asset`);
+    const minimumArrival = rawUint(f.minimumArrivalRaw, `${purpose} minimumArrivalRaw`, refuse);
+    const requiredArrival = rawUint(f.requiredArrivalRaw, `${purpose} requiredArrivalRaw`, refuse);
+    if (minimumArrival < requiredArrival) refuse(`its ${purpose} may arrive short`);
+    const fundingSubmitMs = Date.parse(f.fundingSubmitBefore);
+    if (!(Number.isFinite(fundingSubmitMs) && fundingSubmitMs <= planSubmitMs)) refuse(`its ${purpose} may be sent after the trade deadline`);
+    arriving += minimumArrival;
 
     const check = new BridgeCheck(
       { wallet: body.wallet, chainId: f.sourceChainId, token: f.sourceToken, allows: (n) => n === amount, until: BigInt(unixSeconds(plan.tradeSubmitBefore)) },
@@ -874,18 +935,34 @@ function checkFunding(plan: TradePlan, body: ApprovedTerms, refuse: Refuse): Bri
     if (!check.complete()) refuse(`its ${purpose} signatures are incomplete`);
   }
   // Bridging less than the order needs would leave the money at the venue and place nothing.
-  const credits = (plan.ctfDependencies ?? []).reduce((sum, d) => sum + BigInt(d.anticipatedCreditRaw), 0n);
-  if (plan.funding && BigInt(plan.tradeBudget.existingSpendableRaw) + credits + arriving < BigInt(plan.tradeBudget.maxDebitRaw)) refuse("its funding does not cover the order");
+  const credits = (plan.ctfDependencies ?? []).reduce((sum, d) => sum + rawUint(d.anticipatedCreditRaw, "anticipatedCreditRaw", refuse), 0n);
+  const existing = rawUint(plan.tradeBudget.existingSpendableRaw, "existingSpendableRaw", refuse);
+  const maxDebit = rawUint(plan.tradeBudget.maxDebitRaw, "maxDebitRaw", refuse);
+  if (plan.funding && existing + credits + arriving < maxDebit) refuse("its funding does not cover the order");
   return deposits;
 }
 
 function checkBuyBudget(plan: TradePlan, refuse: Refuse): bigint {
   const b = plan.tradeBudget;
-  const notional = BigInt(b.notionalRaw);
-  const fee = BigInt(b.maxCollateralFeeRaw);
-  const debit = BigInt(b.maxDebitRaw);
-  if (b.minProceedsRaw != null || notional <= 0n || notional + fee > debit || b.maxPlatformFeeBps < 0 || b.maxPlatformFeeBps > 1000) {
+  const collateralOk =
+    plan.venue === "polymarket"
+      ? b?.collateral?.kind === "evm" && b.collateral.chainId === "137" && sameHex(b.collateral.token, PUSD_LOWER) && b.decimals === 6
+      : plan.venue === "predictfun"
+        ? b?.collateral?.kind === "evm" && b.collateral.chainId === "56" && sameHex(b.collateral.token, BNB_USDT) && b.decimals === 18
+        : plan.venue === "hyperliquid"
+          ? b?.collateral?.kind === "hypercore" && (b.collateral.environment === "mainnet" || b.collateral.environment === "testnet") && b.collateral.ledger === "spot" && b.collateral.token === "USDC" && b.decimals === 6
+          : false;
+  if (!collateralOk) refuse("its buy collateral is inconsistent with the venue");
+  const notional = rawUint(b.notionalRaw, "notionalRaw", refuse);
+  const fee = rawUint(b.maxCollateralFeeRaw, "maxCollateralFeeRaw", refuse);
+  const debit = rawUint(b.maxDebitRaw, "maxDebitRaw", refuse);
+  rawUint(b.existingSpendableRaw, "existingSpendableRaw", refuse);
+  if (b.minProceedsRaw != null || notional <= 0n || notional + fee !== debit || !Number.isInteger(b.maxPlatformFeeBps) || b.maxPlatformFeeBps < 0 || b.maxPlatformFeeBps > 1000) {
     refuse("its budget is inconsistent");
+  }
+  const partnerFee = b.partnerFee?.maxBps;
+  if (partnerFee !== undefined && (!Number.isInteger(partnerFee) || partnerFee < 0 || partnerFee > b.maxPlatformFeeBps)) {
+    refuse("its partner fee exceeds the platform fee ceiling");
   }
   if (notional > units(mulDecimal(plan.order.price, plan.order.size), b.decimals)) refuse("its notional exceeds price times size");
   return debit;
@@ -920,11 +997,14 @@ function checkSellBudget(plan: TradePlan, refuse: Refuse): bigint {
 function checkTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, tokenId?: bigint): void {
   const o = plan.order;
   const m = doc.message ?? {};
+  const domain = doc.domain ?? {};
   if (o.side === "sell") return checkSellTrade(plan, doc, refuse, tokenId);
   if (plan.venue === "hyperliquid") {
     const ok =
       doc.primaryType === "PlaceOrder" &&
-      doc.domain?.name === "Kairos" &&
+      sameTypes(doc, HYPERLIQUID_PLACE_ORDER_TYPES) &&
+      domain.name === "Kairos" &&
+      domain.version === "1" &&
       sameHex(m.wallet, plan.wallet) &&
       typeof m.market === "string" &&
       m.market.toLowerCase() === o.market.toLowerCase() &&
@@ -939,59 +1019,102 @@ function checkTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, tokenId?: bi
     if (!ok) refuse("the trade signs a different order");
     return;
   }
-  const order = (plan.venue === "polymarket" ? m.contents : m) as Record<string, unknown> | undefined;
-  const makers = plan.venue === "polymarket" ? [plan.tradingWallet] : [plan.wallet, plan.tradingWallet];
-  const exchange = String(doc.domain?.verifyingContract).toLowerCase();
-  const isPolymarketExchange = POLYMARKET_EXCHANGES.includes(exchange) || (exchange === EXCHANGE_V3_LOWER && doc.domain?.version === "3");
-  const wrapped = plan.venue !== "polymarket" ||
-    (doc.primaryType === "TypedDataSign" && m.name === "DepositWallet" && uintValue(m.chainId) === 137n && sameHex(m.verifyingContract, plan.tradingWallet) && isPolymarketExchange);
+  const exchange = String(domain.verifyingContract ?? "").toLowerCase();
+  const notional = rawUint(plan.tradeBudget.notionalRaw, "notionalRaw", refuse);
+  const shares = units(o.size, SHARE_DECIMALS[plan.venue]);
+
+  if (plan.venue === "polymarket") {
+    const direct = sameHex(plan.tradingWallet, plan.wallet);
+    const order = (direct ? m : m.contents) as Record<string, unknown> | undefined;
+    const asset = uintValue(order?.tokenId);
+    const envelopeOk = direct
+      ? doc.primaryType === "Order" && sameTypes(doc, POLYMARKET_DIRECT_ORDER_TYPES) && uintValue(order?.signatureType) === 0n
+      : doc.primaryType === "TypedDataSign" && sameTypes(doc, POLYMARKET_DEPOSIT_ORDER_TYPES) &&
+        m.name === "DepositWallet" && m.version === "1" && uintValue(m.chainId) === 137n &&
+        sameHex(m.verifyingContract, plan.tradingWallet) && sameHex(m.salt, ZERO_BYTES32) && uintValue(order?.signatureType) === 3n;
+    const ok =
+      envelopeOk &&
+      domain.name === "Polymarket CTF Exchange" &&
+      isKnownPolymarketExchange(exchange, domain.version) &&
+      !!order &&
+      asset !== undefined && asset > 0n && asset < UINT256_LIMIT &&
+      (tokenId === undefined || asset === tokenId) &&
+      sameHex(order.maker, plan.tradingWallet) &&
+      sameHex(order.signer, plan.tradingWallet) &&
+      uintValue(order.side) === 0n &&
+      uintValue(order.takerAmount) === shares &&
+      uintValue(order.makerAmount) === notional;
+    if (!ok) refuse("the trade signs a different order");
+    return;
+  }
+
+  const asset = uintValue(m.tokenId);
+  const fee = uintValue(m.feeRateBps);
+  const expiration = uintValue(m.expiration);
   const ok =
-    wrapped &&
-    (plan.venue === "polymarket" || doc.primaryType === "Order") &&
-    !!order &&
-    makers.some((a) => sameHex(order.maker, a)) &&
-    [plan.wallet, plan.tradingWallet].some((a) => sameHex(order.signer, a)) &&
-    uintValue(order.side) === 0n &&
-    (tokenId === undefined || uintValue(order.tokenId) === tokenId) &&
-    uintValue(order.takerAmount) === units(o.size, SHARE_DECIMALS[plan.venue]) &&
-    uintValue(order.makerAmount) === BigInt(plan.tradeBudget.notionalRaw) &&
-    (order.taker === undefined || uintValue(order.taker) === 0n) &&
-    (!o.expiresAt || order.expiration === undefined || uintValue(order.expiration) === BigInt(unixSeconds(o.expiresAt)));
+    doc.primaryType === "Order" &&
+    sameTypes(doc, PREDICTFUN_ORDER_TYPES) &&
+    domain.name === "predict.fun CTF Exchange" &&
+    domain.version === "1" &&
+    PREDICTFUN_EXCHANGES.includes(exchange) &&
+    asset !== undefined && asset > 0n && asset < UINT256_LIMIT &&
+    (tokenId === undefined || asset === tokenId) &&
+    sameHex(m.maker, plan.wallet) &&
+    sameHex(m.signer, plan.wallet) &&
+    uintValue(m.taker) === 0n &&
+    uintValue(m.signatureType) === 0n &&
+    uintValue(m.side) === 0n &&
+    uintValue(m.takerAmount) === shares &&
+    uintValue(m.makerAmount) === notional &&
+    fee !== undefined && fee <= 10000n &&
+    expiration !== undefined &&
+    (o.expiresAt === undefined || expiration === BigInt(unixSeconds(o.expiresAt)));
   if (!ok) refuse("the trade signs a different order");
 }
 
 function checkSellTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, expectedToken?: bigint): void {
   const { order: o, tradeBudget: b, venue } = plan;
   if (!isSellVenue(venue)) return refuse("its venue does not support sell plans");
-  if (!sameTypes(doc, SELL_TYPES[venue])) refuse("the sell uses an unexpected signed order structure");
   const m = doc.message ?? {};
   const domain = doc.domain ?? {};
-  const exchange = String(domain.verifyingContract).toLowerCase();
-  const order = (venue === "polymarket" ? m.contents : m) as Record<string, unknown> | undefined;
-  if (!order) return refuse("the sell has no signed order");
-  const asset = uintValue(order.tokenId);
-  const owner = venue === "polymarket" ? plan.tradingWallet : plan.wallet;
-  if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || (expectedToken !== undefined && asset !== expectedToken) ||
-    !sameHex(order.maker, owner) || !sameHex(order.signer, owner) || uintValue(order.side) !== 1n ||
-    uintValue(order.makerAmount) !== BigInt(b.notionalRaw) || uintValue(order.takerAmount) !== BigInt(b.minProceedsRaw!)) {
-    refuse("the trade signs a different sell order or outcome token");
-  }
+  const exchange = String(domain.verifyingContract ?? "").toLowerCase();
 
   if (venue === "polymarket") {
-    const knownExchange = domain.version === "3" ? exchange === EXCHANGE_V3_LOWER :
-      domain.version === "2" && (exchange === CTF_EXCHANGE_V2_LOWER || exchange === NEG_RISK_CTF_EXCHANGE_V2_LOWER);
-    if (doc.primaryType !== "TypedDataSign" || domain.name !== "Polymarket CTF Exchange" || !knownExchange ||
-      m.name !== "DepositWallet" || m.version !== "1" || uintValue(m.chainId) !== 137n ||
-      !sameHex(m.verifyingContract, owner) || !sameHex(m.salt, ZERO_BYTES32) || uintValue(order.signatureType) !== 3n) {
-      refuse("the sell does not authorize this Polymarket deposit wallet and exchange");
+    const direct = sameHex(plan.tradingWallet, plan.wallet);
+    if (!sameTypes(doc, direct ? POLYMARKET_DIRECT_ORDER_TYPES : POLYMARKET_DEPOSIT_ORDER_TYPES)) {
+      refuse("the sell uses an unexpected signed order structure");
+    }
+    const order = (direct ? m : m.contents) as Record<string, unknown> | undefined;
+    if (!order) return refuse("the sell has no signed order");
+    const asset = uintValue(order.tokenId);
+    const owner = plan.tradingWallet;
+    if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || (expectedToken !== undefined && asset !== expectedToken) ||
+      !sameHex(order.maker, owner) || !sameHex(order.signer, owner) || uintValue(order.side) !== 1n ||
+      uintValue(order.makerAmount) !== BigInt(b.notionalRaw) || uintValue(order.takerAmount) !== BigInt(b.minProceedsRaw!)) {
+      refuse("the trade signs a different sell order or outcome token");
+    }
+    const envelopeOk = direct
+      ? doc.primaryType === "Order" && uintValue(order.signatureType) === 0n
+      : doc.primaryType === "TypedDataSign" && m.name === "DepositWallet" && m.version === "1" &&
+        uintValue(m.chainId) === 137n && sameHex(m.verifyingContract, owner) && sameHex(m.salt, ZERO_BYTES32) &&
+        uintValue(order.signatureType) === 3n;
+    if (!envelopeOk || domain.name !== "Polymarket CTF Exchange" || !isKnownPolymarketExchange(exchange, domain.version)) {
+      refuse("the sell does not authorize this Polymarket wallet and exchange");
     }
     return;
   }
 
-  const fee = uintValue(order.feeRateBps);
-  const expiration = uintValue(order.expiration);
+  if (!sameTypes(doc, PREDICTFUN_ORDER_TYPES)) refuse("the sell uses an unexpected signed order structure");
+  const asset = uintValue(m.tokenId);
+  if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || (expectedToken !== undefined && asset !== expectedToken) ||
+    !sameHex(m.maker, plan.wallet) || !sameHex(m.signer, plan.wallet) || uintValue(m.side) !== 1n ||
+    uintValue(m.makerAmount) !== BigInt(b.notionalRaw) || uintValue(m.takerAmount) !== BigInt(b.minProceedsRaw!)) {
+    refuse("the trade signs a different sell order or outcome token");
+  }
+  const fee = uintValue(m.feeRateBps);
+  const expiration = uintValue(m.expiration);
   if (doc.primaryType !== "Order" || domain.name !== "predict.fun CTF Exchange" || domain.version !== "1" ||
-    !PREDICTFUN_EXCHANGES.includes(exchange) || uintValue(order.signatureType) !== 0n || uintValue(order.taker) !== 0n ||
+    !PREDICTFUN_EXCHANGES.includes(exchange) || uintValue(m.signatureType) !== 0n || uintValue(m.taker) !== 0n ||
     !sameHex(plan.tradingWallet, plan.wallet) || fee === undefined || fee > 10000n || expiration === undefined ||
     (o.expiresAt !== undefined && expiration !== uintValue(unixSeconds(o.expiresAt)))) {
     refuse("the sell does not authorize this Predict.fun wallet and exchange");
@@ -999,7 +1122,7 @@ function checkSellTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, expected
 }
 
 /** Exact product of two canonical decimals, as a decimal string. */
-function mulDecimal(a: string, b: string): string {
+export function mulDecimal(a: string, b: string): string {
   const scale = (s: string) => (s.split(".")[1] ?? "").length;
   const digits = (BigInt(a.replace(".", "")) * BigInt(b.replace(".", ""))).toString();
   const n = scale(a) + scale(b);

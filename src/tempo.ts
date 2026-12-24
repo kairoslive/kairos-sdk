@@ -1,6 +1,6 @@
 // Tempo (chain 4217): a wallet's USDC.e there can fund trades through Permit2, once the wallet has approved it.
 
-import { SafetyCheckError, WaitTimeoutError, onChain, sameHex, sendSponsored, sleep, type Eip1193Provider, type SponsorTransaction } from "./common.ts";
+import { SafetyCheckError, WaitTimeoutError, lowerAddress, onChain, sameHex, sendSponsored, sleep, uintValue, type Eip1193Provider, type SponsorTransaction } from "./common.ts";
 import { PERMIT2, TEMPO_USDCE, calldata } from "./bridge-checks.ts";
 import type { components } from "./openapi/execution.ts";
 
@@ -37,8 +37,9 @@ interface SendOptions {
 /** Send the approvals in order, each once the one before it is mined, and return their transaction hashes. */
 export async function sendTempoApprovals(wallet: string, approvals: readonly TempoTransaction[], opts: SendOptions): Promise<string[]> {
   checkTempoApprovals(approvals);
+  const from = lowerAddress(wallet, "wallet");
   const { provider, sponsor, signal } = opts;
-  const requests = approvals.map(({ to, data, value }) => ({ method: "eth_sendTransaction", params: [{ from: wallet, to, data, value, chainId: TEMPO_CHAIN }] }));
+  const requests = approvals.map(({ to, data, value }) => ({ method: "eth_sendTransaction", params: [{ from, to, data, value, chainId: TEMPO_CHAIN }] }));
   const hashes: string[] = [];
   if (sponsor) {
     for (const request of requests) hashes.push(...(await sendSponsored(sponsor, request, TEMPO_CHAIN, signal)));
@@ -59,9 +60,15 @@ export async function sendTempoApprovals(wallet: string, approvals: readonly Tem
 async function mined(hash: string, { provider, timeoutMs, pollIntervalMs, signal }: SendOptions): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const receipt = (await provider.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch(() => null)) as { status?: unknown } | null;
-    if (receipt?.status === "0x1") return;
-    if (receipt) throw new Error(`Tempo transaction ${hash} reverted`);
+    signal?.throwIfAborted();
+    const receipt = (await provider.request({ method: "eth_getTransactionReceipt", params: [hash] }).catch((e) => {
+      if (signal?.aborted) throw e;
+      return null;
+    })) as { status?: unknown } | null;
+    if (receipt) {
+      if (uintValue(receipt.status) === 1n) return;
+      throw new Error(`Tempo transaction ${hash} reverted`);
+    }
     if (Date.now() >= deadline) throw new WaitTimeoutError(`Tempo transaction ${hash} is not mined yet`, hash);
     await sleep(pollIntervalMs, signal);
   }

@@ -205,6 +205,7 @@ export function units(value: string, decimals: number): bigint {
 
 /** `value` in base units, or undefined when it does not fit them exactly. */
 export function exactUnits(value: string, decimals: number): bigint | undefined {
+  if (typeof value !== "string" || !/^\d+(\.\d+)?$/.test(value)) return undefined;
   const fraction = value.split(".")[1] ?? "";
   return /[1-9]/.test(fraction.slice(decimals)) ? undefined : units(value, decimals);
 }
@@ -259,7 +260,7 @@ export interface TypedDoc {
 
 /** The typed-data document of an `eth_signTypedData_v4` request, or undefined. */
 export function typedDoc(request: Eip1193Request): TypedDoc | undefined {
-  if (request.method !== "eth_signTypedData_v4" || typeof request.params[1] !== "string") return undefined;
+  if (request.method !== "eth_signTypedData_v4" || !Array.isArray(request.params) || request.params.length !== 2 || typeof request.params[1] !== "string") return undefined;
   try {
     const doc = JSON.parse(request.params[1]);
     return doc && typeof doc === "object" && !Array.isArray(doc) ? (doc as TypedDoc) : undefined;
@@ -268,10 +269,15 @@ export function typedDoc(request: Eip1193Request): TypedDoc | undefined {
   }
 }
 
-/** A chain id or uint given as a safe integer, decimal string or `0x` hex, as a bigint; undefined when malformed. */
+const UINT256_MAX = 1n << 256n;
+
+/** A chain id or uint256 given as a safe integer, decimal string or `0x` hex, as a bigint; undefined when malformed. */
 export function uintValue(value: unknown): bigint | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) return BigInt(value);
-  if (typeof value === "string" && /^(0x[0-9a-fA-F]+|0|[1-9][0-9]*)$/.test(value)) return BigInt(value);
+  if (typeof value === "string" && /^(0x[0-9a-fA-F]+|0|[1-9][0-9]*)$/.test(value)) {
+    const n = BigInt(value);
+    return n < UINT256_MAX ? n : undefined;
+  }
   return undefined;
 }
 

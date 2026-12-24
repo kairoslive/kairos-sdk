@@ -174,3 +174,23 @@ test("useGrant: a refused grant is not retried with a login or at another execut
   await assert.rejects(other.perpOrders(W), (e: unknown) => e instanceof KairosError && e.status === 503);
   assert.equal(hinted.calls.length, 1);
 });
+
+test("grants.sign and useGrant: refuse malformed/empty challenge fields as SafetyCheckError and canonicalize grant ids", async () => {
+  const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: fakeWallet().provider, fetch: fakeFetch([]).impl });
+  for (const [what, bad] of [
+    ["null typedData", { ...challenge(), typedData: null } as unknown as GrantChallenge],
+    ["missing message", challenge((c) => delete c.typedData.message)],
+    ["missing challengeId", challenge((c) => (c.challengeId = ""))],
+    ["non-string partnerName", challenge((c) => (c.typedData.message.partnerName = 42))],
+    ["blank notice", challenge((c) => (c.typedData.message.notice = "   "))],
+    ["blank credentialId", challenge((c) => (c.typedData.message.credentialId = ""))],
+  ] as [string, GrantChallenge][]) {
+    await assert.rejects(client.grants.sign(CHECKSUMMED, bad, ASK), SafetyCheckError, what);
+  }
+  const { impl, calls } = server();
+  const key = new WalletClient({ baseUrl: "https://exec.test", apiKey: KEY, fetch: impl });
+  assert.throws(() => key.useGrant(W, { id: "not-a-uuid", scopes: ["trade:read"] }), /grant's id/);
+  key.useGrant(W, { id: GRANT_ID.toUpperCase(), scopes: ["trade:read"] });
+  await key.orders(W);
+  assert.equal(last(calls).headers["x-kairos-grant-id"], GRANT_ID);
+});

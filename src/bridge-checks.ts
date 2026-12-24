@@ -99,18 +99,42 @@ export function readApproval(data: unknown): { spender: string; amount: bigint }
 
 // Fields that change nothing about what a transaction does. Anything else (an `authorizationList`, say) is refused.
 const TX_FIELDS = new Set(["from", "to", "value", "data", "chainId", "nonce", "gas", "maxFeePerGas", "maxPriorityFeePerGas"]);
+const GAS_AND_NONCE_FIELDS = ["nonce", "gas", "maxFeePerGas", "maxPriorityFeePerGas"] as const;
+const isAddress = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v);
+const isHexBytes = (v: unknown): v is string => typeof v === "string" && /^0x([0-9a-fA-F]{2})*$/.test(v);
+const isBytes32 = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v);
+// Deposit wallet batches add a relay window over the funding deadline (default 9 minutes on the server).
+const BATCH_DEADLINE_GRACE_SECONDS = 1800n;
 
 /** A plain zero-value call the wallet sends on `chainId`, or a refusal. */
-export function plainCall(params: unknown[], wallet: string, chainId: bigint, refuse: Refuse): { to: string; data: string; gas: bigint } {
+export function plainCall(
+  params: unknown[],
+  wallet: string,
+  chainId: bigint,
+  refuse: Refuse,
+  opts: { requireGas?: boolean; forbidGas?: boolean } = {},
+): { to: string; data: string; gas: bigint } {
   const tx = params[0] as Record<string, unknown> | undefined;
-  if (params.length !== 1 || !tx || typeof tx !== "object") return refuse("the transaction is malformed");
+  if (!Array.isArray(params) || params.length !== 1 || !tx || typeof tx !== "object" || Array.isArray(tx)) return refuse("the transaction is malformed");
   const extra = Object.keys(tx).find((k) => !TX_FIELDS.has(k));
   if (extra) refuse(`the transaction sets ${extra}`);
   if (!sameHex(tx.from, wallet)) refuse("the transaction is for another wallet");
-  if (tx.chainId !== undefined && uintValue(tx.chainId) !== chainId) refuse("the transaction is for another chain");
+  if (tx.chainId === undefined || uintValue(tx.chainId) !== chainId) refuse("the transaction is for another chain");
   if (tx.value !== undefined && uintValue(tx.value) !== 0n) refuse("the transaction sends native coin");
-  if (typeof tx.to !== "string" || typeof tx.data !== "string") return refuse("the transaction is malformed");
-  return { to: tx.to, data: tx.data, gas: (uintValue(tx.gas) ?? 0n) * (uintValue(tx.maxFeePerGas) ?? 0n) };
+  if (!isAddress(tx.to) || !isHexBytes(tx.data)) return refuse("the transaction is malformed");
+  const parsed: Partial<Record<(typeof GAS_AND_NONCE_FIELDS)[number], bigint>> = {};
+  for (const field of GAS_AND_NONCE_FIELDS) {
+    if (tx[field] === undefined) continue;
+    if (opts.forbidGas) refuse(`the transaction sets ${field}`);
+    const n = uintValue(tx[field]);
+    if (n === undefined) refuse(`the transaction has a malformed ${field}`);
+    parsed[field] = n;
+  }
+  if (opts.requireGas && (parsed.gas === undefined || parsed.maxFeePerGas === undefined)) refuse("the transaction does not bound its gas");
+  if (parsed.maxPriorityFeePerGas !== undefined && parsed.maxFeePerGas !== undefined && parsed.maxPriorityFeePerGas > parsed.maxFeePerGas) {
+    refuse("the transaction priority fee exceeds maxFeePerGas");
+  }
+  return { to: tx.to, data: tx.data, gas: (parsed.gas ?? 0n) * (parsed.maxFeePerGas ?? 0n) };
 }
 
 function pinnedDomain(doc: TypedDoc, chainId: bigint, contract: string): boolean {
@@ -118,15 +142,17 @@ function pinnedDomain(doc: TypedDoc, chainId: bigint, contract: string): boolean
 }
 
 /** The calls of a Polymarket deposit wallet's batch, all of zero value, and the wallet that runs them. */
-export function batchCalls(doc: TypedDoc, refuse: Refuse): { holder: string; calls: { target: string; data: string }[] } {
+export function batchCalls(doc: TypedDoc, refuse: Refuse): { holder: string; nonce: bigint; deadline: bigint; calls: { target: string; data: string }[] } {
   const holder = doc.message?.wallet;
+  const nonce = uintValue(doc.message?.nonce);
+  const deadline = uintValue(doc.message?.deadline);
   const calls = doc.message?.calls as { target?: unknown; value?: unknown; data?: unknown }[] | undefined;
-  if (doc.primaryType !== "Batch" || !sameTypes(doc, BATCH_TYPES) || doc.domain?.name !== "DepositWallet" ||
-    typeof holder !== "string" || !pinnedDomain(doc, 137n, holder) || !Array.isArray(calls) ||
-    calls.some((c) => typeof c?.target !== "string" || typeof c.data !== "string" || uintValue(c.value) !== 0n)) {
+  if (doc.primaryType !== "Batch" || !sameTypes(doc, BATCH_TYPES) || doc.domain?.name !== "DepositWallet" || doc.domain?.version !== "1" ||
+    !isAddress(holder) || !pinnedDomain(doc, 137n, holder) || nonce === undefined || deadline === undefined || deadline === 0n || !Array.isArray(calls) ||
+    calls.some((c) => !isAddress(c?.target) || !isHexBytes(c.data) || uintValue(c.value) !== 0n)) {
     return refuse("it is not a deposit wallet batch");
   }
-  return { holder: holder.toLowerCase(), calls: calls as { target: string; data: string }[] };
+  return { holder: holder.toLowerCase(), nonce, deadline, calls: calls as { target: string; data: string }[] };
 }
 
 /** A source the wallet lets a bridge spend from, and how much. */
@@ -168,6 +194,8 @@ export class BridgeCheck {
   private readonly spend: BridgeSpend;
   private readonly refuse: Refuse;
   private multicallDigest?: string;
+  private multicallAmount?: bigint;
+  private multicallValidBefore?: bigint;
   private hyperNonce?: bigint;
   private approved?: { spender: string; amount: bigint };
   private gas = 0n;
@@ -191,14 +219,17 @@ export class BridgeCheck {
   /** Refuse a transaction that is not this source's next approval or deposit. */
   transaction(params: unknown[]): void {
     const { wallet, chainId, token, maxGas } = this.spend;
-    const call = plainCall(params, wallet, BigInt(chainId), this.refuse);
+    const call = plainCall(params, wallet, BigInt(chainId), this.refuse, { requireGas: maxGas !== undefined });
     this.gas += call.gas;
     if (maxGas !== undefined && this.gas > maxGas) this.refuse("its gas exceeds the approved limit");
     if (this.seen.has("deposit")) this.refuse("it asks for another transaction after its deposit");
     const approval = readApproval(call.data);
     if (approval) {
       if (!sameHex(call.to, token) || ![RELAY_DEPOSITORY, ACROSS_ADAPTER].some((s) => sameHex(s, approval.spender))) this.refuse("it approves something else");
-      if (approval.amount === 0n) return this.once("reset");
+      if (approval.amount === 0n) {
+        if (this.approved) this.refuse("it resets approval after approving");
+        return this.once("reset");
+      }
       this.amount(approval.amount);
       this.once("approve");
       this.approved = approval;
@@ -207,8 +238,10 @@ export class BridgeCheck {
     const relay = wordsOf(call.data, DEPOSIT, 4);
     const across = wordsOf(call.data, STORE, 3);
     const escrow = relay ? RELAY_DEPOSITORY : ACROSS_ADAPTER;
-    const [paid, amount] = relay ? [relay[1], relay[2]] : across ? [across[1], across[2]] : [];
-    if (!sameHex(call.to, escrow) || !isWord(paid, token) || (relay && !isWord(relay[0], wallet))) this.refuse("it does not deposit into the bridge for this wallet");
+    const [paid, amount, orderId] = relay ? [relay[1], relay[2], relay[3]] : across ? [across[1], across[2], across[0]] : [];
+    if (!sameHex(call.to, escrow) || !isWord(paid, token) || (relay && !isWord(relay[0], wallet)) || !orderId || BigInt(orderId) === 0n) {
+      this.refuse("it does not deposit into the bridge for this wallet");
+    }
     this.amount(BigInt(amount!));
     if (this.approved && (this.approved.amount !== BigInt(amount!) || !sameHex(this.approved.spender, escrow))) this.refuse("its deposit differs from its approval");
     this.once("deposit");
@@ -231,9 +264,10 @@ export class BridgeCheck {
     return n;
   }
 
-  private expires(value: unknown): void {
+  private expires(value: unknown): bigint {
     const at = uintValue(value);
     if (at === undefined || at > this.spend.until) this.refuse("it stays valid for too long");
+    return at;
   }
 
   /** The proxy's calls: either sweep the pulled amount into the depository, or approve and deposit exactly it. */
@@ -256,28 +290,48 @@ export class BridgeCheck {
   private multicall(doc: TypedDoc): undefined {
     const { wallet, chainId, token } = this.spend;
     const m = doc.message ?? {};
-    if (!sameTypes(doc, MULTICALL_TYPES) || !pinnedDomain(doc, BigInt(chainId), RELAY_APPROVAL_PROXY)) this.refuse("it is not for the bridge's approval proxy");
+    if (!sameTypes(doc, MULTICALL_TYPES) || doc.domain?.name !== "RelayApprovalProxy" || doc.domain?.version !== "3.1" ||
+      !pinnedDomain(doc, BigInt(chainId), RELAY_APPROVAL_PROXY)) {
+      this.refuse("it is not for the bridge's approval proxy");
+    }
     const funding = Array.isArray(m.funding) && m.funding.length === 1 ? (m.funding[0] as Record<string, unknown>) : undefined;
-    if (!funding || !sameHex(m.from, wallet) || uintValue(m.msgValue) !== 0n || uintValue(m.fundingIndex) !== 0n ||
-      !sameHex(funding.token, token) || !sameHex(funding.from, wallet)) return this.refuse("it moves something else");
+    if (!funding || !sameHex(m.from, wallet) || !isAddress(m.relayer) || sameHex(m.relayer, ZERO_ADDRESS) || !isHexBytes(m.metadata) ||
+      uintValue(m.msgValue) !== 0n || uintValue(m.fundingIndex) !== 0n || !sameHex(funding.token, token) || !sameHex(funding.from, wallet) ||
+      uintValue(funding.validAfter) !== 0n) {
+      return this.refuse("it moves something else");
+    }
     const amount = this.amount(funding.value);
-    this.expires(funding.validBefore);
+    const validBefore = this.expires(funding.validBefore);
+    const kind = this.depositCalls(m.calls, amount, false);
     // A sweep leaves nothing behind, so its leftovers may go to the solver; otherwise they are the wallet's.
-    if (this.depositCalls(m.calls, amount, false) === "deposit" && !(sameHex(m.refundTo, wallet) && sameHex(m.nftRecipient, wallet))) this.refuse("it refunds another address");
+    const expectedRefund = kind === "sweep" ? m.relayer : wallet;
+    if (!(sameHex(m.refundTo, expectedRefund) && sameHex(m.nftRecipient, expectedRefund))) this.refuse("it refunds another address");
+    let digest: string;
+    try {
+      digest = typedDataDigest(doc);
+    } catch {
+      return this.refuse("its deposit authorization is malformed");
+    }
     this.once("multicall");
-    this.multicallDigest = typedDataDigest(doc);
+    this.multicallDigest = digest;
+    this.multicallAmount = amount;
+    this.multicallValidBefore = validBefore;
   }
 
   private permit(doc: TypedDoc): undefined {
     const { wallet, chainId, token } = this.spend;
     const m = doc.message ?? {};
     if (doc.primaryType !== "ReceiveWithAuthorization") this.refuse(`it signs an unknown ${String(doc.primaryType)}`);
-    if (!sameTypes(doc, PERMIT_TYPES) || !pinnedDomain(doc, BigInt(chainId), token)) this.refuse("it is not a permit for the source token");
-    if (!sameHex(m.from, wallet) || !sameHex(m.to, RELAY_APPROVAL_PROXY)) this.refuse("it moves something else");
-    this.amount(m.value);
-    this.expires(m.validBefore);
+    if (!sameTypes(doc, PERMIT_TYPES) || doc.domain?.version !== "2" || !pinnedDomain(doc, BigInt(chainId), token)) {
+      this.refuse("it is not a permit for the source token");
+    }
+    if (!sameHex(m.from, wallet) || !sameHex(m.to, RELAY_APPROVAL_PROXY) || uintValue(m.validAfter) !== 0n) this.refuse("it moves something else");
+    const amount = this.amount(m.value);
+    const validBefore = this.expires(m.validBefore);
     // The nonce ties the permit to the calls checked above; any other nonce could hide different ones.
-    if (!this.multicallDigest || !sameHex(m.nonce, this.multicallDigest)) this.refuse("its permit is not tied to the checked deposit");
+    if (!this.multicallDigest || !sameHex(m.nonce, this.multicallDigest) || amount !== this.multicallAmount || validBefore !== this.multicallValidBefore) {
+      this.refuse("its permit is not tied to the checked deposit");
+    }
     this.once("permit");
   }
 
@@ -285,11 +339,16 @@ export class BridgeCheck {
     const { token } = this.spend;
     const m = doc.message ?? {};
     if (doc.primaryType !== "PermitBatchWitnessTransferFrom") this.refuse(`it signs an unknown ${String(doc.primaryType)}`);
-    if (!sameTypes(doc, PERMIT2_TYPES) || !pinnedDomain(doc, 4217n, PERMIT2)) this.refuse("it is not a Permit2 transfer on Tempo");
+    if (!sameTypes(doc, PERMIT2_TYPES) || doc.domain?.name !== "Permit2" || !pinnedDomain(doc, 4217n, PERMIT2)) {
+      this.refuse("it is not a Permit2 transfer on Tempo");
+    }
     const permitted = m.permitted as { token?: unknown; amount?: unknown }[] | undefined;
     const witness = m.witness as Record<string, unknown> | undefined;
     if (!Array.isArray(permitted) || permitted.length !== 1 || !sameHex(permitted[0].token, token) || !sameHex(m.spender, RELAY_APPROVAL_PROXY) ||
-      !witness || uintValue(witness.msgValue) !== 0n) return this.refuse("it moves something else");
+      uintValue(m.nonce) === undefined || !witness || !isAddress(witness.relayer) || sameHex(witness.relayer, ZERO_ADDRESS) || !isHexBytes(witness.metadata) ||
+      !sameHex(witness.refundTo, witness.relayer) || !sameHex(witness.nftRecipient, witness.relayer) || uintValue(witness.msgValue) !== 0n) {
+      return this.refuse("it moves something else");
+    }
     const amount = this.amount(permitted[0].amount);
     this.expires(m.deadline);
     this.depositCalls(witness.call3Values, amount, true);
@@ -299,10 +358,12 @@ export class BridgeCheck {
   private mapping(doc: TypedDoc): undefined {
     const m = doc.message ?? {};
     const { wallet } = this.spend;
-    if (!sameTypes(doc, MAPPING_TYPES) || doc.domain?.name !== "RelayNonceMapping" || !pinnedDomain(doc, 1n, ZERO_ADDRESS) || m.chainId !== "hyperliquid" ||
-      !sameHex(m.wallet, wallet) || !sameHex(m.depositor, wallet)) this.refuse("it maps a deposit of another wallet");
+    if (!sameTypes(doc, MAPPING_TYPES) || doc.domain?.name !== "RelayNonceMapping" || doc.domain?.version !== "2" || !pinnedDomain(doc, 1n, ZERO_ADDRESS) ||
+      m.chainId !== "hyperliquid" || !sameHex(m.wallet, wallet) || !sameHex(m.depositor, wallet) || !isBytes32(m.id) || BigInt(m.id) === 0n) {
+      this.refuse("it maps a deposit of another wallet");
+    }
     const nonce = uintValue(m.nonce);
-    if (nonce === undefined) return this.refuse("its deposit nonce is malformed");
+    if (nonce === undefined || nonce >= 1n << 64n) return this.refuse("its deposit nonce is malformed");
     this.once("mapping");
     this.hyperNonce = nonce;
   }
@@ -311,23 +372,25 @@ export class BridgeCheck {
     const m = doc.message ?? {};
     const spot = doc.primaryType === SPOT_SEND;
     if (!spot && doc.primaryType !== SEND_ASSET) this.refuse(`it signs an unknown ${String(doc.primaryType)}`);
-    if (!sameTypes(doc, spot ? SPOT_SEND_TYPES : SEND_ASSET_TYPES) || doc.domain?.name !== "HyperliquidSignTransaction" || !pinnedDomain(doc, 42161n, ZERO_ADDRESS)) {
+    if (!sameTypes(doc, spot ? SPOT_SEND_TYPES : SEND_ASSET_TYPES) || doc.domain?.name !== "HyperliquidSignTransaction" || doc.domain?.version !== "1" ||
+      !pinnedDomain(doc, 42161n, ZERO_ADDRESS)) {
       this.refuse("it is not a Hyperliquid transfer");
     }
     const dexes = spot || (["", "spot"].includes(String(m.sourceDex)) && ["", "spot"].includes(String(m.destinationDex)) && m.fromSubAccount === "");
     if (m.hyperliquidChain !== "Mainnet" || !sameHex(m.destination, RELAY_HYPERCORE_DEPOSITORY) || !sameHex(m.token, `USDC:${HYPERCORE_USDC}`) || !dexes) {
       this.refuse("it pays something other than the bridge");
     }
-    this.amount(/^\d+(\.\d+)?$/.test(String(m.amount)) ? exactUnits(String(m.amount), 8) : undefined);
+    this.amount(typeof m.amount === "string" ? exactUnits(m.amount, 8) : undefined);
     if (this.hyperNonce === undefined || uintValue(spot ? m.time : m.nonce) !== this.hyperNonce) this.refuse("its transfer is not tied to the mapped deposit");
     this.once("transfer");
   }
 
   private batch(doc: TypedDoc): BridgeDeposit {
-    const { holder, calls } = batchCalls(doc, this.refuse);
+    const { holder, deadline, calls } = batchCalls(doc, this.refuse);
     if (!depositWalletsOf(this.spend.wallet).includes(holder)) this.refuse("it spends another wallet's pUSD");
+    if (deadline > this.spend.until + BATCH_DEADLINE_GRACE_SECONDS) this.refuse("it stays valid for too long");
     const transfer = calls.length === 1 && sameHex(calls[0].target, PUSD_LOWER) ? readTransfer(calls[0].data) : undefined;
-    if (!transfer) return this.refuse("it is not a single pUSD transfer");
+    if (!transfer || sameHex(transfer.to, ZERO_ADDRESS)) return this.refuse("it is not a single pUSD transfer");
     this.amount(transfer.amount);
     this.once("batch");
     return { chainId: "137", token: PUSD_LOWER, from: holder, to: transfer.to, amountRaw: transfer.amount.toString() };
@@ -344,6 +407,7 @@ function sweepData(wallet: string, token: string, asked: unknown): string {
   const deposit = calldata(DEPOSIT_ALL, wallet, token).slice(2);
   const at = head.length + deposit.length;
   const orderId = typeof asked === "string" ? asked.slice(at, at + 64).toLowerCase() : "";
+  if (!/^[0-9a-f]{64}$/.test(orderId) || BigInt("0x" + orderId) === 0n) return "";
   // 100 bytes of deposit calldata pad to 128, then a one-element array holding zero: the whole balance.
   return head + deposit + orderId + "0".repeat(56) + calldata("0x", 1n, 0n).slice(2);
 }

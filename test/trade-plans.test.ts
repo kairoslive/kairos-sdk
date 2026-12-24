@@ -15,7 +15,7 @@ const HASH = "0x" + "cd".repeat(32);
 
 const INPUT: TradePlanInput = { wallet: CHECKSUMMED, order: { market: MARKET, outcome: "yes", price: "0.05", size: "10" } };
 
-const TRADING = "0x" + "22".repeat(20);
+const TRADING = depositWalletsOf(W)[0];
 const EXCHANGE = "0xe111180000d2663c0091e4f400237545b87b996b";
 const NEW_EXCHANGE = "0xe3333700ca9d93003f00f0f71f8515005f6c00aa";
 const PREDICT_EXCHANGE = "0x8bc070bedab741406f4b1eb65a72bee27894b689";
@@ -40,7 +40,10 @@ function tradeDoc(p: TradePlan): Record<string, unknown> {
   const o = p.order;
   if (p.venue === "hyperliquid") {
     return {
-      types: {},
+      types: {
+        EIP712Domain: fields("name:string version:string chainId:uint256"),
+        PlaceOrder: fields("wallet:address market:string outcome:string side:string price:string size:string timeInForce:string postOnly:bool action:string expiresAt:uint256"),
+      },
       primaryType: "PlaceOrder",
       domain: { name: "Kairos", version: "1", chainId: 42161 },
       message: { wallet: CHECKSUMMED, market: o.market, outcome: o.outcome, side: "buy", price: o.price, size: o.size, timeInForce: o.timeInForce, postOnly: o.postOnly, action: p.id, expiresAt: Number(unix(p.tradeSubmitBefore)) },
@@ -123,7 +126,9 @@ function planFor(body: Record<string, any>, edit: (p: TradePlan) => void = () =>
     tradingWallet: venue === "polymarket" ? TRADING : W,
     tradePayloadDigest: HASH,
     tradeBudget: {
-      collateral: { kind: "evm", chainId: venue === "predictfun" ? "56" : "137", token: venue === "predictfun" ? USDT : PUSD },
+      collateral: venue === "hyperliquid"
+        ? { kind: "hypercore", environment: "mainnet", ledger: "spot", token: "USDC" }
+        : { kind: "evm", chainId: venue === "predictfun" ? "56" : "137", token: venue === "predictfun" ? USDT : PUSD },
       decimals, notionalRaw: notional.toString(), maxCollateralFeeRaw: fee.toString(), maxPlatformFeeBps: 75,
       maxDebitRaw: sell ? "0" : (notional + fee).toString(), existingSpendableRaw: "0",
       ...(sell ? { minProceedsRaw: proceeds.toString() } : {}),
@@ -657,7 +662,7 @@ test("tradePlans.runPrepared: pUSD leaves the deposit wallet only for an address
       sourceChainId: "137", sourceToken: PUSD, sourceDecimals: 6, quoteId: "q1", providerRequestId: HASH, amountInRaw: "520000", maxGasCostRaw: "0", destination: p.tradeBudget.collateral, destinationDecimals: 18,
       recipient: W, refundRecipient: holder, requiredArrivalRaw: need, minimumArrivalRaw: need, expectedArrivalRaw: need, quoteExpiresAt: DEADLINE, fundingSubmitBefore: DEADLINE, maxAmountRaw: "600000", slippageBps: 50,
     };
-    p.requests = [walletRequest("funding-1", "funding", "0x89", batchDoc(from, [{ target: PUSD, data: transfer }])), walletRequest("trade", "trade", "0x38", tradeDoc(p))];
+    p.requests = [walletRequest("funding-1", "funding", "0x89", batchDoc(from, [{ target: PUSD, data: transfer }], unix(DEADLINE))), walletRequest("trade", "trade", "0x38", tradeDoc(p))];
     seal(p);
     return p;
   };
@@ -692,4 +697,106 @@ test("tradePlans.prepareRouted: sends the approved balances and limits under the
   assert.deepEqual((calls.at(-1)!.body as { funding: unknown }).funding, { ...TEMPO, maxGasCostRaw: "0" });
   await assert.rejects(plans.prepareRouted({ ...input, maxPrice: undefined, limitPrice: undefined }), /maxPrice or limitPrice/);
   await assert.rejects(plans.prepareRouted({ ...input, funding: { ...SPOT, sourceToken: TEMPO_USDCE } }), /USDC token id/);
+});
+
+test("tradePlans.run: accepts Polymarket direct-holder buys and sells when tradingWallet is the wallet itself", async () => {
+  const directDoc = (p: TradePlan) => {
+    const wrapped = tradeDoc(p) as { domain: Record<string, unknown>; types: Record<string, unknown>; message: { contents: Record<string, unknown> } };
+    const contents = { ...wrapped.message.contents, maker: W, signer: W, signatureType: 0 };
+    return {
+      types: { EIP712Domain: wrapped.types.EIP712Domain, Order: wrapped.types.Order },
+      primaryType: "Order",
+      domain: wrapped.domain,
+      message: contents,
+    };
+  };
+  for (const input of [INPUT, SELL_INPUT]) {
+    const { impl } = planServer(
+      (p) => { p.tradingWallet = W; },
+      (p) => {
+        const trade = p.requests.find((r) => r.purpose === "trade")!;
+        trade.request = typedDataRequest(W, directDoc(p));
+        seal(p);
+      },
+    );
+    const done = await clientWith(impl).run(input, { outcomeTokenId: "123" });
+    assert.equal(done.status, "completed", input.order.side ?? "buy");
+  }
+});
+
+test("tradePlans.run: refuses hostile tradingWallet, dead V1 exchanges, bad Predict.fun/Hyperliquid buys, bad budgets/deadlines, and surviving-mutation attacks", async () => {
+  const polyV1 = "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e";
+  const predictInput: TradePlanInput = { wallet: CHECKSUMMED, order: { market: "predictfun:1027194", outcome: "Yes", price: "0.5", size: "2", timeInForce: "GTD", expiresAt: "2026-12-30T00:00:00Z" } };
+  const predictSellInput: TradePlanInput = { wallet: CHECKSUMMED, order: { market: "predictfun:1027194", outcome: "Yes", side: "sell", price: "0.6", size: "10", timeInForce: "GTD", expiresAt: "2026-12-30T00:00:00Z" } };
+  const hyperInput: TradePlanInput = { wallet: CHECKSUMMED, order: { market: "hyperliquid:11422", outcome: "Yes", price: "0.5", size: "20" } };
+
+  const cases: [string, TradePlanInput, ((p: TradePlan) => void) | undefined, ((p: TradePlan) => void) | undefined, ((d: any, id: string) => void) | undefined][] = [
+    ["hostile tradingWallet", INPUT, (p) => (p.tradingWallet = EVIL), undefined, (d) => { d.message.verifyingContract = EVIL; d.message.contents.maker = EVIL; d.message.contents.signer = EVIL; }],
+    ["Polymarket V1 exchange on buy", INPUT, undefined, undefined, (d) => (d.domain.verifyingContract = polyV1)],
+    ["Polymarket V2 exchange with version 3", INPUT, undefined, undefined, (d) => (d.domain.version = "3")],
+    ["Polymarket buy wrong domain name", INPUT, undefined, undefined, (d) => (d.domain.name = "Evil")],
+    ["Polymarket buy wrong wrapper version", INPUT, undefined, undefined, (d) => (d.message.version = "2")],
+    ["Polymarket buy non-zero wrapper salt", INPUT, undefined, undefined, (d) => (d.message.salt = HASH)],
+    ["Polymarket buy wrong signatureType", INPUT, undefined, undefined, (d) => (d.message.contents.signatureType = 0)],
+    ["Polymarket buy missing type field", INPUT, undefined, undefined, (d) => d.types.Order.pop()],
+    ["Polymarket buy zero tokenId", INPUT, undefined, undefined, (d) => (d.message.contents.tokenId = "0")],
+    ["buy decimals inflation", INPUT, (p) => (p.tradeBudget.decimals = 18), undefined, undefined],
+    ["buy wrong collateral", INPUT, (p) => (p.tradeBudget.collateral = { kind: "evm", chainId: "137", token: USDT }), undefined, undefined],
+    ["buy notional + fee != debit", INPUT, (p) => (p.tradeBudget.maxDebitRaw = "516751"), undefined, undefined],
+    ["buy notional > price * size", INPUT, (p) => { p.tradeBudget.notionalRaw = "500001"; p.tradeBudget.maxDebitRaw = "516751"; }, undefined, undefined],
+    ["buy partnerFee > maxPlatformFeeBps", INPUT, (p) => (p.tradeBudget.partnerFee = { scheduleId: "s1", maxBps: 76, maker: { model: "flat", bps: 76 }, taker: { model: "flat", bps: 76 } }), undefined, undefined],
+    ["sell partnerFee > maxPlatformFeeBps", SELL_INPUT, (p) => (p.tradeBudget.partnerFee = { scheduleId: "s1", maxBps: 76, maker: { model: "flat", bps: 76 }, taker: { model: "flat", bps: 76 } }), undefined, undefined],
+    ["executeBefore > tradeSubmitBefore", INPUT, (p) => (p.executeBefore = "2099-01-01T00:00:00Z"), undefined, undefined],
+    ["tradeSubmitBefore > requested", INPUT, (p) => (p.tradeSubmitBefore = "2099-01-01T00:00:00Z"), undefined, undefined],
+    ["NaN executeBefore", INPUT, (p) => (p.executeBefore = "not-a-date"), undefined, undefined],
+    ["postOnly changed", INPUT, (p) => (p.order.postOnly = true), undefined, undefined],
+    ["expiry added on Polymarket GTC", INPUT, (p) => (p.order.expiresAt = "2099-01-01T00:00:00Z"), undefined, undefined],
+    ["expiresAt later than requested", predictInput, (p) => (p.order.expiresAt = "2026-12-31T00:00:00Z"), undefined, undefined],
+    ["ctfDependencies changed", INPUT, (p) => (p.ctfDependencies = [{ intent: { intentId: "evil-dep", intentHash: HASH, account: TRADING, chainId: "137", effects: [] }, anticipatedCreditRaw: "0" }]), undefined, undefined],
+    ["externalSubmission on request", INPUT, undefined, (p) => { p.requests[1].externalSubmission = { kind: "wallet" } as never; seal(p); }, undefined],
+    ["Predict.fun buy wrong exchange", predictInput, undefined, undefined, (d) => (d.domain.verifyingContract = EVIL)],
+    ["Predict.fun buy wrong domain name", predictInput, undefined, undefined, (d) => (d.domain.name = "Evil")],
+    ["Predict.fun buy wrong domain version", predictInput, undefined, undefined, (d) => (d.domain.version = "2")],
+    ["Predict.fun buy signatureType 1", predictInput, undefined, undefined, (d) => (d.message.signatureType = 1)],
+    ["Predict.fun buy feeRateBps > 10000", predictInput, undefined, undefined, (d) => (d.message.feeRateBps = "10001")],
+    ["Predict.fun buy non-zero taker", predictInput, undefined, undefined, (d) => (d.message.taker = EVIL)],
+    ["Predict.fun buy mismatched expiration", predictInput, undefined, undefined, (d) => (d.message.expiration = "1900000000")],
+    ["Predict.fun buy missing type field", predictInput, undefined, undefined, (d) => d.types.Order.pop()],
+    ["Predict.fun sell wrong exchange", predictSellInput, undefined, undefined, (d) => (d.domain.verifyingContract = EVIL)],
+    ["Predict.fun sell feeRateBps > 10000", predictSellInput, undefined, undefined, (d) => (d.message.feeRateBps = "10001")],
+    ["Predict.fun sell mismatched expiration", predictSellInput, undefined, undefined, (d) => (d.message.expiration = "1900000000")],
+    ["Hyperliquid buy wrong domain version", hyperInput, undefined, undefined, (d) => (d.domain.version = "2")],
+    ["Hyperliquid buy empty types", hyperInput, undefined, undefined, (d) => (d.types = {})],
+  ];
+  for (const [what, input, edit, tamper, docs] of cases) {
+    const { impl, calls } = planServer(edit, tamper, docs);
+    const wallet = fakeWallet();
+    await assert.rejects(clientWith(impl, wallet.provider).run(input), SafetyCheckError, what);
+    assert.deepEqual(wallet.methods(), ["personal_sign"], what);
+    assert.ok(!calls.some((c) => c.path.endsWith("/execute")), what);
+  }
+
+  // Two-source duplicate quoteId / providerRequestId and pUSD refundRecipient mismatch.
+  for (const [what, plan] of [
+    ["duplicate quoteId across sources", twoSourcePlan((p) => (p.secondFunding!.quoteId = p.funding!.quoteId))],
+    ["duplicate providerRequestId across sources", twoSourcePlan((p) => (p.secondFunding!.providerRequestId = p.funding!.providerRequestId))],
+  ] as [string, TradePlan][]) {
+    const wallet = fakeWallet();
+    await assert.rejects(clientWith(execServer().impl, wallet.provider).runPrepared(plan, APPROVED), SafetyCheckError, what);
+    assert.deepEqual(wallet.methods(), [], what);
+  }
+  const [holder0, holder1] = depositWalletsOf(W);
+  const pusd = { sourceChainId: "137", sourceToken: PUSD, maxAmountRaw: "600000", slippageBps: 50 };
+  const p = planFor({ wallet: W, order: { market: "predictfun:1027194", outcome: "Yes", side: "buy", price: "0.05", size: "10", timeInForce: "FAK", postOnly: false, clientOrderId: "r1" }, tradeSubmitBefore: DEADLINE });
+  const need = p.tradeBudget.maxDebitRaw;
+  p.funding = {
+    sourceChainId: "137", sourceToken: PUSD, sourceDecimals: 6, quoteId: "q1", providerRequestId: HASH, amountInRaw: "520000", maxGasCostRaw: "0", destination: p.tradeBudget.collateral, destinationDecimals: 18,
+    recipient: W, refundRecipient: holder1, requiredArrivalRaw: need, minimumArrivalRaw: need, expectedArrivalRaw: need, quoteExpiresAt: DEADLINE, fundingSubmitBefore: DEADLINE, maxAmountRaw: "600000", slippageBps: 50,
+  };
+  p.requests = [walletRequest("funding-1", "funding", "0x89", batchDoc(holder0, [{ target: PUSD, data: encode("transfer", "0x" + "5a".repeat(20), 520000n) }], unix(DEADLINE))), walletRequest("trade", "trade", "0x38", tradeDoc(p))];
+  seal(p);
+  await assert.rejects(
+    clientWith(execServer().impl).runPrepared(p, { wallet: W, order: { market: "predictfun:1027194", outcome: "Yes", price: "0.05", size: "10", timeInForce: "FAK" }, funding: pusd, tradeSubmitBefore: DEADLINE }, { approveDeposit: () => true }),
+    /refunds a wallet that did not pay/,
+  );
 });

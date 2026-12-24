@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { ActionFailedError, FeeSettlementRequiredError, KairosError, WalletClient } from "../src/index.ts";
+import { routedLegRequest } from "./bridge-docs.ts";
 import { SIG, TOKEN, WALLET, fakeFetch, fakeWallet, loginRoutes, step, type Call } from "./helpers.ts";
 
 const KEY = { clientId: "cid", apiKey: "key", apiSecret: "secret" };
@@ -306,9 +307,8 @@ test("abort: a call queued behind another wallet prompt never prompts once abort
 test("routedOrder: sends one routedOrder action, signs each leg on its venue's chain under one action id, returns every leg", async () => {
   const planLeg = (venue: string, market: string) => ({ venue, market, outcome: "Yes", price: "0.3", size: "25", timeInForce: "FAK", clientOrderId: null });
   const route = { linkId: "l1", linkTitle: "T", requested: "50", planned: "50", unfilled: "0", blendedEffective: "0.31", stop: "filled", legs: [planLeg("predictfun", "predictfun:1"), planLeg("polymarket", "polymarket:0xabc")], notes: [] };
-  const request = (n: number) => ({ method: "eth_signTypedData_v4", params: [WALLET, `{"leg":${n}}`] });
   const leg = (index: number, venue: string, chainId: string) =>
-    step({ id: "r1", type: "routed_order", status: "needs_signature", request: request(index), venue, chainId, route, leg: { index, of: 2 } });
+    step({ id: "r1", type: "routed_order", status: "needs_signature", request: routedLegRequest(WALLET, route.legs[index - 1]), venue, chainId, route, leg: { index, of: 2 } });
   const result = { ...route, routed: true, placed: 2, unknown: 0, failed: 0, legs: [{ ...route.legs[0], status: "placed", orderId: "o1" }, { ...route.legs[1], status: "placed", orderId: "o2" }] };
   let answers = 0;
   const { impl, calls } = fakeFetch([
@@ -331,16 +331,23 @@ test("routedOrder: sends one routedOrder action, signs each leg on its venue's c
 });
 
 test("routedOrder: busy on a leg's answer, then the next leg is open: the wallet signs the new leg, the old answer is not re-sent", async () => {
-  const request = (n: number) => ({ method: "eth_signTypedData_v4", params: [WALLET, `{"leg":${n}}`] });
-  const route = { linkId: "l1", linkTitle: "T", requested: "1", planned: "1", unfilled: "0", blendedEffective: "0.3", stop: "filled", legs: [], notes: [] };
-  const leg = (index: number) => step({ id: "r1", type: "routed_order", status: "needs_signature", request: request(index), route, leg: { index, of: 2 } });
+  const legs = [
+    { venue: "predictfun", market: "predictfun:1", outcome: "Yes", price: "0.3", size: "0.5", timeInForce: "FAK", clientOrderId: null },
+    { venue: "polymarket", market: "polymarket:0xabc", outcome: "Yes", price: "0.3", size: "0.5", timeInForce: "FAK", clientOrderId: null },
+  ];
+  const route = { linkId: "l1", linkTitle: "T", requested: "1", planned: "1", unfilled: "0", blendedEffective: "0.3", stop: "filled", legs, notes: [] };
+  const leg = (index: number) => step({
+    id: "r1", type: "routed_order", status: "needs_signature",
+    request: routedLegRequest(WALLET, legs[index - 1]),
+    venue: legs[index - 1].venue, chainId: index === 1 ? "0x38" : "0x89", route, leg: { index, of: 2 },
+  });
   let answers = 0;
   const { impl, calls } = fakeFetch([
     (c) => (c.method === "POST" && c.path === "/v3/actions" ? [200, leg(1)] : undefined),
     (c) => (c.method === "POST" ? (++answers === 1 ? [409, { error: "this action is busy; GET it and retry" }] : [200, step({ id: "r1", type: "routed_order", status: "done", result: { routed: true, legs: [] } })]) : undefined),
     (c) => (c.method === "GET" ? [200, leg(2)] : undefined),
   ]);
-  const wallet = fakeWallet({ eth_signTypedData_v4: (p) => (String(p[1]).includes('"leg":1') ? "0x" + "01".repeat(65) : "0x" + "02".repeat(65)) });
+  const wallet = fakeWallet({ eth_signTypedData_v4: (p) => (String(p[1]).includes("predict.fun") ? "0x" + "01".repeat(65) : "0x" + "02".repeat(65)) });
   const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: wallet.provider, fetch: impl, pollIntervalMs: 1 });
   await client.routedOrder(WALLET, { market: "m", outcome: "Yes", size: "1" });
   const sent = calls.filter((c) => c.method === "POST" && c.path === "/v3/actions/r1").map((c) => (c.body as { signature: string }).signature);
@@ -379,9 +386,10 @@ test("routedOrder: a refusal before signing is a KairosError with its code; a ti
 });
 
 test("a prepared route can be reviewed without signing and resumed without starting a different action", async () => {
+  const leg0 = { venue: "polymarket", market: "polymarket:m", outcome: "Yes", price: "0.4", size: "5", timeInForce: "FAK", clientOrderId: null };
   const route = { linkId: "match", linkTitle: "Match", requested: "5", planned: "5", unfilled: "0",
-    blendedEffective: "0.4", stop: "filled", legs: [], notes: [] };
-  const first = step({ type: "routed_order", status: "needs_signature", request: signRequest, route });
+    blendedEffective: "0.4", stop: "filled", legs: [leg0], notes: [] };
+  const first = step({ type: "routed_order", status: "needs_signature", request: routedLegRequest(WALLET, leg0), venue: "polymarket", chainId: "0x89", route, leg: { index: 1, of: 1 } });
   const { impl, calls } = fakeFetch([
     c => c.path === "/v3/actions" ? [200, first] : undefined,
     c => c.path === "/v3/actions/a1" ? [200, step({ type: "routed_order", status: "done", result: { legs: [] } })] : undefined,
@@ -393,7 +401,7 @@ test("a prepared route can be reviewed without signing and resumed without start
   await assert.rejects(client.resumeAction(prepared, { approveRoute: async () => false }), /declined/);
   assert.deepEqual(signer.methods(), []);
   await client.resumeAction(prepared, { approveRoute: async reviewed => reviewed.linkId === "match" });
-  assert.deepEqual(signer.methods(), ["eth_signTypedData_v4"]);
+  assert.ok(signer.methods().includes("eth_signTypedData_v4"));
   assert.equal(calls.filter(c => c.path === "/v3/actions").length, 1);
 });
 

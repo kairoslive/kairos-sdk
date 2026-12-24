@@ -145,12 +145,19 @@ export class GrantsClient {
   /** The grant message rebuilt from what was asked for, or a refusal when the server's differs. */
   private checked(wallet: string, challenge: GrantChallenge, expected: ExpectedGrant): Eip1193Request {
     const refuse = (why: string): never => {
-      throw new SafetyCheckError(`refusing to sign grant ${challenge.challengeId}: ${why}`, challenge);
+      throw new SafetyCheckError(`refusing to sign grant ${String(challenge?.challengeId ?? "")}: ${why}`, challenge);
     };
-    const got = (challenge.typedData.message ?? {}) as Record<string, unknown>;
+    if (!challenge || typeof challenge !== "object" || !challenge.typedData || typeof challenge.typedData !== "object" ||
+      !challenge.typedData.message || typeof challenge.typedData.message !== "object" || Array.isArray(challenge.typedData.message) ||
+      typeof challenge.challengeId !== "string" || !challenge.challengeId.trim()) {
+      refuse("its typed data is malformed");
+    }
+    const got = challenge.typedData.message as Record<string, unknown>;
     const partnerId = expected.partnerId ?? this.o.partnerId;
     if (partnerId !== undefined && String(got.partnerId).toLowerCase() !== partnerId.toLowerCase()) refuse(`it is for partner ${String(got.partnerId)}`);
-    for (const name of ["partnerId", "partnerName", "credentialId", "notice"]) if (typeof got[name] !== "string") refuse(`its ${name} is missing`);
+    for (const name of ["partnerId", "partnerName", "credentialId", "notice"]) {
+      if (typeof got[name] !== "string" || !got[name].trim()) refuse(`its ${name} is missing`);
+    }
     const signBy = Date.parse(challenge.signBy);
     if (!(signBy > Date.now())) refuse("its signing deadline has passed");
     const message = {
@@ -190,8 +197,10 @@ function expiry(at: Date | string | null): string | null {
   return new Date(ms).toISOString();
 }
 
-function canonicalId(id: string): string {
+export function canonicalGrantId(id: string): string {
   const canonical = id.toLowerCase();
   if (!UUID.test(canonical)) throw new Error("grantId must be a grant's id");
   return canonical;
 }
+
+const canonicalId = canonicalGrantId;

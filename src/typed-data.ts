@@ -13,30 +13,60 @@ export function jsonTypes(table: TypeTable): Record<string, { name: string; type
   return Object.fromEntries(Object.entries(table).map(([struct, fields]) => [struct, fields.map(([name, type]) => ({ name, type }))]));
 }
 
-/** True when the document declares exactly these types: a field left out of `types` is shown but not signed. */
+const DOC_KEYS = new Set(["types", "primaryType", "domain", "message"]);
+
+/** True when the document declares exactly these types and carries no extra undeclared fields. */
 export function sameTypes(doc: TypedDoc, table: TypeTable): boolean {
   try {
-    return !!doc.types && canonicalJson(doc.types) === canonicalJson(jsonTypes(table));
+    if (!doc.types || typeof doc.primaryType !== "string" || doc.primaryType === "EIP712Domain" || !Object.hasOwn(table, doc.primaryType)) return false;
+    if (Object.keys(doc).some((k) => !DOC_KEYS.has(k))) return false;
+    if (canonicalJson(doc.types) !== canonicalJson(jsonTypes(table))) return false;
+    return hasExactFields(doc.domain, "EIP712Domain", table) && hasExactFields(doc.message, doc.primaryType, table);
   } catch {
     return false;
   }
+}
+
+function hasExactFields(value: unknown, type: string, table: TypeTable): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value) || !Object.hasOwn(table, type)) return false;
+  const obj = value as Record<string, unknown>;
+  const fields = table[type];
+  const keys = Object.keys(obj);
+  if (keys.length !== fields.length) return false;
+  for (const [name, fType] of fields) {
+    if (!Object.hasOwn(obj, name)) return false;
+    const item = obj[name];
+    if (fType.endsWith("[]")) {
+      if (!Array.isArray(item)) return false;
+      const base = fType.slice(0, -2);
+      if (Object.hasOwn(table, base) && item.some((entry) => !hasExactFields(entry, base, table))) return false;
+    } else if (Object.hasOwn(table, fType) && !hasExactFields(item, fType, table)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 type Fields = { name: string; type: string }[];
 
 /** The digest a wallet signs for `doc`. */
 export function typedDataDigest(doc: TypedDoc): string {
-  const types = doc.types as Record<string, Fields>;
-  const struct = (type: string, value: Record<string, unknown>) =>
-    keccak256(concat(keccak256(utf8(encodeType(type, types))), ...types[type].map((f) => encodeValue(f.type, value[f.name], types, struct))));
-  return toHex(keccak256(concat(fromHex("0x1901"), struct("EIP712Domain", doc.domain ?? {}), struct(doc.primaryType!, doc.message ?? {}))));
+  const types = doc.types as Record<string, Fields> | undefined;
+  if (!types || typeof types !== "object" || typeof doc.primaryType !== "string" || !Object.hasOwn(types, doc.primaryType) || !Object.hasOwn(types, "EIP712Domain")) {
+    throw new Error("typed data is missing its types or primaryType");
+  }
+  const struct = (type: string, value: Record<string, unknown>) => {
+    if (!Object.hasOwn(types, type) || !value || typeof value !== "object" || Array.isArray(value)) throw new Error(`${type} is malformed`);
+    return keccak256(concat(keccak256(utf8(encodeType(type, types))), ...types[type].map((f) => encodeValue(f.type, value[f.name], types, struct))));
+  };
+  return toHex(keccak256(concat(fromHex("0x1901"), struct("EIP712Domain", doc.domain ?? {}), struct(doc.primaryType, doc.message ?? {}))));
 }
 
 function encodeType(primary: string, types: Record<string, Fields>): string {
   const used = new Set<string>();
   const visit = (type: string) => {
     const name = type.replace(/(\[\d*\])+$/, "");
-    if (!types[name] || used.has(name)) return;
+    if (!Object.hasOwn(types, name) || used.has(name)) return;
     used.add(name);
     for (const f of types[name]) visit(f.type);
   };
@@ -50,16 +80,34 @@ function encodeValue(type: string, value: unknown, types: Record<string, Fields>
     if (!Array.isArray(value)) throw new Error(`${type} is not an array`);
     return keccak256(concat(...value.map((item) => encodeValue(type.slice(0, -2), item, types, struct))));
   }
-  if (types[type]) return struct(type, value as Record<string, unknown>);
-  if (type === "string") return keccak256(utf8(String(value)));
-  if (type === "bytes") return keccak256(fromHex(String(value)));
-  if (type === "address") return addressWord(String(value));
-  if (type === "bool") return uint256(value ? 1n : 0n);
-  if (/^uint\d*$/.test(type)) {
+  if (Object.hasOwn(types, type)) return struct(type, value as Record<string, unknown>);
+  if (type === "string") {
+    if (typeof value !== "string") throw new Error("string field is not a string");
+    return keccak256(utf8(value));
+  }
+  if (type === "bytes") {
+    if (typeof value !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(value)) throw new Error("bytes field is malformed");
+    return keccak256(fromHex(value));
+  }
+  if (type === "address") {
+    if (typeof value !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(value)) throw new Error("address field is malformed");
+    return addressWord(value);
+  }
+  if (type === "bool") {
+    if (typeof value !== "boolean") throw new Error("bool field is not a boolean");
+    return uint256(value ? 1n : 0n);
+  }
+  const uintMatch = /^uint(\d*)$/.exec(type);
+  if (uintMatch) {
+    const bits = uintMatch[1] ? Number(uintMatch[1]) : 256;
+    if (bits < 8 || bits > 256 || bits % 8 !== 0) throw new Error(`cannot hash ${type}`);
     const n = uintValue(value);
-    if (n === undefined) throw new Error(`${type} is malformed`);
+    if (n === undefined || n >= 1n << BigInt(bits)) throw new Error(`${type} is malformed`);
     return uint256(n);
   }
-  if (type === "bytes32") return fromHex(String(value));
+  if (type === "bytes32") {
+    if (typeof value !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(value)) throw new Error("bytes32 field is malformed");
+    return fromHex(value);
+  }
   throw new Error(`cannot hash ${type}`);
 }
