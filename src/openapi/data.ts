@@ -464,6 +464,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/perpetuals/instrument-matches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPerpetualInstrumentMatches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/perpetuals/instruments": {
         parameters: {
             query?: never;
@@ -912,6 +928,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/sports/resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSportsResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sports/tournament-bracket": {
         parameters: {
             query?: never;
@@ -1096,70 +1128,6 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getTradeMetrics"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/txodds/fixtures": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["listTxoddsFixtures"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/txodds/fixtures/{fixture_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getTxoddsFixture"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/txodds/fixtures/{fixture_id}/timeseries": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getTxoddsFixtureTimeseries"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/txodds/fixtures/{fixture_id}/timing": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getTxoddsFixtureTiming"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1480,6 +1448,7 @@ export type components = {
         };
         HyperliquidPublicMetadata: {
             dex: string | null;
+            dex_name?: string | null;
             kind: "hyperliquid";
             listing_namespace: "validator_main_dex" | "hip3";
             margin_table_id: number;
@@ -1904,6 +1873,11 @@ export type components = {
             status: "active" | "inactive" | "closed" | "delisted" | "unknown";
             venue: components["schemas"]["PerpetualVenue"];
             venue_instrument_id: string;
+        };
+        PerpetualInstrumentMatch: {
+            base_asset_id: string;
+            instruments: components["schemas"]["PerpetualInstrument"][];
+            multiple_listings_on_venue: boolean;
         };
         PerpetualVenue: "hyperliquid" | "polymarket_perps" | "kalshi_margin";
         PerpetualVenueCapabilities: {
@@ -2594,6 +2568,26 @@ export type components = {
         SportsPolyKalshiPairingsResponse: {
             pairings: components["schemas"]["SportsPolyKalshiPairing"][];
         };
+        SportsResourceItem: {
+            data: {
+                [key: string]: unknown;
+            } | null;
+            dataset: string;
+            feed_game_id: string;
+            game_id: string;
+            id: string;
+            league: string;
+            occurred_at_ms: number;
+            resource: string;
+            rev: string;
+            sport: string;
+            sport_family: string;
+        };
+        SportsResourcesResponse: {
+            has_more: boolean;
+            items: components["schemas"]["SportsResourceItem"][];
+            next_cursor: string;
+        };
         SportsTeam: {
             abbreviation: string | null;
             alias: string | null;
@@ -2943,168 +2937,6 @@ export type components = {
             outcome: string;
             realized_pnl_usd: string;
             token_id: string;
-        };
-        TxoddsConversion: {
-            awayConversion: number | null;
-            awayShots: number | null;
-            homeConversion: number | null;
-            homeShots: number | null;
-        };
-        TxoddsFixtureDetail: {
-            away: components["schemas"]["TxoddsTeamRef"];
-            competition: string;
-            competitionId: number;
-            fixtureId: number;
-            football?: components["schemas"]["TxoddsFootballState"] | null;
-            home: components["schemas"]["TxoddsTeamRef"];
-            kickoff: number;
-            metrics: components["schemas"]["TxoddsMetrics"];
-            score: components["schemas"]["TxoddsScoreStats"];
-            sport: string;
-            status: string;
-            timeline: components["schemas"]["TxoddsTimelineEvent"][];
-        };
-        TxoddsFixtureList: {
-            items: components["schemas"]["TxoddsFixtureListItem"][];
-            limit: number;
-            offset: number;
-        };
-        TxoddsFixtureListItem: {
-            away: components["schemas"]["TxoddsTeamRef"];
-            awayScore: number;
-            competition: string;
-            competitionId: number;
-            fixtureId: number;
-            home: components["schemas"]["TxoddsTeamRef"];
-            homeScore: number;
-            kickoff: number;
-            sport: string;
-            status: string;
-            winProb?: components["schemas"]["TxoddsWinProb"] | null;
-        };
-        TxoddsFixtureTimeseries: {
-            fixtureId: number;
-            marketRead: components["schemas"]["TxoddsMarketRead"];
-            winProbHistory: components["schemas"]["TxoddsWinProbSample"][];
-        };
-        TxoddsFixtureTiming: {
-            clockDirection: string;
-            clockRunning: boolean | null;
-            clockSeconds: number | null;
-            competitionId: number;
-            elapsedMatchSeconds: number | null;
-            evaluatedAt: string;
-            fixtureId: number;
-            gameRemainingSeconds: number | null;
-            lateGameBasis: string | null;
-            observedAt: string | null;
-            periodRemainingSeconds: number | null;
-            phase: string | null;
-            regulationRemainingSeconds: number | null;
-            source: string;
-            sport: string;
-            stale: boolean;
-            staleAfterSeconds: number;
-            stateAgeSeconds: number | null;
-            status: string;
-            unavailableReason: string | null;
-            usableForLateGame: boolean;
-        };
-        TxoddsFootballDown: {
-            number: number;
-            possession: string;
-            yardsToEndzone?: number | null;
-            yardsToGo: number;
-        };
-        TxoddsFootballPeriodScore: {
-            away: number;
-            home: number;
-            period: string;
-        };
-        TxoddsFootballState: {
-            awayPoints: number;
-            clockRunning: boolean;
-            clockSeconds?: number | null;
-            down?: components["schemas"]["TxoddsFootballDown"] | null;
-            fieldGoals: number[];
-            homePoints: number;
-            onePointConversions?: number[];
-            periodScores: components["schemas"]["TxoddsFootballPeriodScore"][];
-            phase: string;
-            redZone: boolean;
-            safeties?: number[];
-            touchdowns: number[];
-            twoPointConversions?: number[];
-        };
-        TxoddsMarketRead: {
-            expectedGoals: number | null;
-            projAway: number | null;
-            projHome: number | null;
-            supremacyHome: number | null;
-        };
-        TxoddsMetrics: {
-            avgPossessionAway: number | null;
-            avgPossessionHome: number | null;
-            conversion: components["schemas"]["TxoddsConversion"];
-            momentum: components["schemas"]["TxoddsMomentumPoint"][];
-            turnover: components["schemas"]["TxoddsTurnover"];
-        };
-        TxoddsMomentumPoint: {
-            away: number;
-            home: number;
-            minute: number;
-        };
-        TxoddsScoreStats: {
-            awayCorners: number;
-            awayGoals: number;
-            awayRed: number;
-            awayYellow: number;
-            currentHolder?: string | null;
-            gameState: string;
-            homeCorners: number;
-            homeGoals: number;
-            homeRed: number;
-            homeYellow: number;
-            possessionAway: number | null;
-            possessionHome: number | null;
-            possessionThreat?: string | null;
-            shotsAway: number | null;
-            shotsHome: number | null;
-            shotsOnTargetAway: number | null;
-            shotsOnTargetHome: number | null;
-            updateCount: number;
-        };
-        TxoddsTeamRef: {
-            code: string;
-            name: string;
-        };
-        TxoddsTimelineEvent: {
-            action: string;
-            awayGoals: number;
-            data: string;
-            detail?: string | null;
-            gameState: string;
-            homeGoals: number;
-            minute: number | null;
-            seq: number;
-            side: string | null;
-            ts: number;
-        };
-        TxoddsTurnover: {
-            perMinute: number | null;
-            switches: number;
-        };
-        TxoddsWinProb: {
-            away: number;
-            draw: number;
-            home: number;
-        };
-        TxoddsWinProbSample: {
-            away: number;
-            draw: number;
-            home: number;
-            minute: number;
-            ts: number;
         };
     };
     responses: {
@@ -4427,6 +4259,42 @@ export interface operations {
             429: components["responses"]["DataRateLimited"];
         };
     };
+    listPerpetualInstrumentMatches: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PerpetualInstrumentMatch"][];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataError"];
+                };
+            };
+            429: components["responses"]["DataRateLimited"];
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataError"];
+                };
+            };
+        };
+    };
     listPerpetualInstruments: {
         parameters: {
             query?: {
@@ -5390,6 +5258,54 @@ export interface operations {
             429: components["responses"]["DataRateLimited"];
         };
     };
+    getSportsResources: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                dataset?: string;
+                game_id?: string;
+                league?: string;
+                limit?: number;
+                player_id?: string;
+                resource?: string;
+                sport?: string;
+                team_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SportsResourcesResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataError"];
+                };
+            };
+            422: components["responses"]["DataValidationError"];
+            429: components["responses"]["DataRateLimited"];
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataError"];
+                };
+            };
+        };
+    };
     getSportsTournamentBracket: {
         parameters: {
             query: {
@@ -5926,161 +5842,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DataError"];
                 };
-            };
-        };
-    };
-    listTxoddsFixtures: {
-        parameters: {
-            query?: {
-                competition_id?: number | null;
-                from_ms?: number | null;
-                limit?: number;
-                offset?: number;
-                sport?: "soccer" | "usfootball" | null;
-                to_ms?: number | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TxoddsFixtureList"];
-                };
-            };
-            401: components["responses"]["DataUnauthorized"];
-            403: components["responses"]["DataForbidden"];
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataError"];
-                };
-            };
-            429: components["responses"]["DataRateLimited"];
-        };
-    };
-    getTxoddsFixture: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                fixture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TxoddsFixtureDetail"];
-                };
-            };
-            401: components["responses"]["DataUnauthorized"];
-            403: components["responses"]["DataForbidden"];
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataError"];
-                };
-            };
-            422: components["responses"]["DataValidationError"];
-            429: components["responses"]["DataRateLimited"];
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataError"];
-                };
-            };
-        };
-    };
-    getTxoddsFixtureTimeseries: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                fixture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TxoddsFixtureTimeseries"];
-                };
-            };
-            401: components["responses"]["DataUnauthorized"];
-            403: components["responses"]["DataForbidden"];
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DataError"];
-                };
-            };
-            422: components["responses"]["DataValidationError"];
-            429: components["responses"]["DataRateLimited"];
-        };
-    };
-    getTxoddsFixtureTiming: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                fixture_id: number;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            200: {
-                headers: {
-                    "Cache-Control"?: string;
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TxoddsFixtureTiming"];
-                };
-            };
-            401: components["responses"]["DataUnauthorized"];
-            403: components["responses"]["DataForbidden"];
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            422: components["responses"]["DataValidationError"];
-            429: components["responses"]["DataRateLimited"];
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            502: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };

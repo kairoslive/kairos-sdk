@@ -464,6 +464,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/perps/route-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["quotePerpRoutePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 };
 export type webhooks = Record<string, never>;
 export type components = {
@@ -483,7 +499,7 @@ export type components = {
             url?: string | null;
         };
         OrderErrorActionType: "enable_trading" | "reenable_trading" | "update_policies" | "regenerate_api_key" | "contact_support" | "retry" | "review_order" | "adjust_price" | "adjust_size" | "browse_markets" | "refresh_market" | "create_new_order" | "add_funds" | "reduce_size" | "swap_usdc" | "add_matic" | "approve_usdc" | "approve_ctf" | "retry_approval" | "wait_and_retry" | "check_status" | "use_limit_order" | "update_kalshi_credentials" | "enable_bridge_funding";
-        OrderErrorCode: "AUTH_CREDENTIALS_NOT_FOUND" | "AUTH_CREDENTIALS_INVALID" | "AUTH_POLICY_OUTDATED" | "AUTH_INSUFFICIENT_SCOPE" | "AUTH_POLYMARKET_API_KEY_INVALID" | "AUTH_TURNKEY_WALLET_NOT_FOUND" | "AUTH_TURNKEY_AUTH_FAILED" | "AUTH_TURNKEY_SIGNING_FAILED" | "VALIDATION_INVALID_ORDER" | "VALIDATION_INVALID_PRICE" | "VALIDATION_INVALID_SIZE" | "VALIDATION_MARKET_NOT_FOUND" | "VALIDATION_TOKEN_NOT_FOUND" | "VALIDATION_ORDER_EXPIRED" | "VALIDATION_MARKET_NOT_SETTLED_ON_CHAIN" | "AUTH_IDENTITY_MISMATCH" | "FUNDS_INSUFFICIENT_USDC" | "FUNDS_INSUFFICIENT_GAS" | "FUNDS_INSUFFICIENT_TOTAL" | "FUNDS_INSUFFICIENT_BALANCE" | "FUNDS_COLLATERAL_LOCATION" | "ALLOWANCE_USDC_NOT_SET" | "ALLOWANCE_CTF_NOT_SET" | "ALLOWANCE_APPROVAL_FAILED" | "NETWORK_RPC_ERROR" | "NETWORK_TIMEOUT" | "NETWORK_HTTP_ERROR" | "NETWORK_ERROR" | "EXCHANGE_POLYMARKET_API_ERROR" | "EXCHANGE_POLYMARKET_UNAUTHORIZED" | "EXCHANGE_POLYMARKET_MARKET_CLOSED" | "EXCHANGE_POLYMARKET_RATE_LIMITED" | "EXCHANGE_KALSHI_API_ERROR" | "EXCHANGE_KALSHI_UNAUTHORIZED" | "EXCHANGE_KALSHI_MARKET_CLOSED" | "EXCHANGE_ERROR" | "EXCHANGE_UNSUPPORTED" | "CELL_UNAVAILABLE" | "SIGNING_UNAVAILABLE" | "SIGNATURE_EIP712_FAILED" | "SIGNATURE_ERROR" | "GAS_ESTIMATION_FAILED" | "TRANSACTION_FAILED" | "GAS_SPONSORSHIP_FAILED" | "TRANSACTION_TIMEOUT" | "MARKET_NOT_READY" | "MARKET_PAUSED" | "MARKET_INSUFFICIENT_LIQUIDITY" | "ORDERBOOK_UNAVAILABLE" | "MARKET_FOK_NOT_FILLED" | "MARKET_ORDER_SIZE_EXCEEDS_MAX" | "DATABASE_ERROR" | "DATABASE_CREDENTIAL_DECRYPTION_FAILED" | "INTERNAL_ERROR" | "FORBIDDEN" | "REQUEST_INVALID" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE";
+        OrderErrorCode: "AUTH_CREDENTIALS_NOT_FOUND" | "AUTH_CREDENTIALS_INVALID" | "AUTH_POLICY_OUTDATED" | "AUTH_INSUFFICIENT_SCOPE" | "AUTH_IMPORTED_WALLET_UNUSABLE" | "AUTH_POLYMARKET_API_KEY_INVALID" | "AUTH_TURNKEY_WALLET_NOT_FOUND" | "AUTH_TURNKEY_AUTH_FAILED" | "AUTH_TURNKEY_SIGNING_FAILED" | "VALIDATION_INVALID_ORDER" | "VALIDATION_INVALID_PRICE" | "VALIDATION_INVALID_SIZE" | "VALIDATION_MARKET_NOT_FOUND" | "VALIDATION_TOKEN_NOT_FOUND" | "VALIDATION_ORDER_EXPIRED" | "VALIDATION_MARKET_NOT_SETTLED_ON_CHAIN" | "AUTH_IDENTITY_MISMATCH" | "FUNDS_INSUFFICIENT_USDC" | "FUNDS_INSUFFICIENT_GAS" | "FUNDS_INSUFFICIENT_TOTAL" | "FUNDS_INSUFFICIENT_BALANCE" | "FUNDS_COLLATERAL_LOCATION" | "ALLOWANCE_USDC_NOT_SET" | "ALLOWANCE_CTF_NOT_SET" | "ALLOWANCE_APPROVAL_FAILED" | "NETWORK_RPC_ERROR" | "NETWORK_TIMEOUT" | "NETWORK_HTTP_ERROR" | "NETWORK_ERROR" | "EXCHANGE_POLYMARKET_API_ERROR" | "EXCHANGE_POLYMARKET_UNAUTHORIZED" | "EXCHANGE_POLYMARKET_MARKET_CLOSED" | "EXCHANGE_POLYMARKET_RATE_LIMITED" | "EXCHANGE_KALSHI_API_ERROR" | "EXCHANGE_KALSHI_UNAUTHORIZED" | "EXCHANGE_KALSHI_MARKET_CLOSED" | "EXCHANGE_ERROR" | "EXCHANGE_UNSUPPORTED" | "CELL_UNAVAILABLE" | "SIGNING_UNAVAILABLE" | "SIGNATURE_EIP712_FAILED" | "SIGNATURE_ERROR" | "GAS_ESTIMATION_FAILED" | "TRANSACTION_FAILED" | "GAS_SPONSORSHIP_FAILED" | "TRANSACTION_TIMEOUT" | "MARKET_NOT_READY" | "MARKET_PAUSED" | "MARKET_INSUFFICIENT_LIQUIDITY" | "ORDERBOOK_UNAVAILABLE" | "MARKET_FOK_NOT_FILLED" | "MARKET_ORDER_SIZE_EXCEEDS_MAX" | "DATABASE_ERROR" | "DATABASE_CREDENTIAL_DECRYPTION_FAILED" | "INTERNAL_ERROR" | "FORBIDDEN" | "REQUEST_INVALID" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE";
         OrderErrorDetails: {
             actions: components["schemas"]["OrderErrorAction"][];
             code: components["schemas"]["OrderErrorCode"];
@@ -1844,6 +1860,34 @@ export interface operations {
             403: components["responses"]["PerpForbidden"];
             502: components["responses"]["PerpBadGateway"];
             503: components["responses"]["PerpUnavailable"];
+        };
+    };
+    quotePerpRoutePreview: {
+        parameters: {
+            query: {
+                asset: string;
+                base_quantity: string;
+                side: "buy" | "sell";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ExecUnauthorized"];
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
 }
