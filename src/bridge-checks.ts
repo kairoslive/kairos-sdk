@@ -194,6 +194,7 @@ export class BridgeCheck {
     const call = plainCall(params, wallet, BigInt(chainId), this.refuse);
     this.gas += call.gas;
     if (maxGas !== undefined && this.gas > maxGas) this.refuse("its gas exceeds the approved limit");
+    if (this.seen.has("deposit")) this.refuse("it asks for another transaction after its deposit");
     const approval = readApproval(call.data);
     if (approval) {
       if (!sameHex(call.to, token) || ![RELAY_DEPOSITORY, ACROSS_ADAPTER].some((s) => sameHex(s, approval.spender))) this.refuse("it approves something else");

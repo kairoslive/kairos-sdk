@@ -179,7 +179,7 @@ export interface FundingPlan {
   destinationDecimals: number;
   /** Equals the plan's `tradingWallet`. */
   recipient: string;
-  /** Where a failed bridge refunds: the wallet. */
+  /** Where a failed bridge refunds: the wallet, or its Polymarket deposit wallet when that paid. */
   refundRecipient: string;
   requiredArrivalRaw: string;
   minimumArrivalRaw: string;

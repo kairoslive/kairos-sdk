@@ -31,19 +31,160 @@ const sdk = createKairos({
 
 If `status.balanceUnavailable` is true, check `status.venues` for the affected venue and retry the status read before prompting for a deposit there. For example, use `sdk.wallet.status(wallet, { venue: "polymarket" })` to retry only Polymarket. A venue with a confirmed zero balance can still report its own `next: "fund"`.
 
-## Typed Perps, Withdrawals & Bridge Quotes (since 0.7.0)
+## Perps reads, withdrawals and bridge prices
 
 ```ts
 const perpOrders = await sdk.wallet.perpOrders(wallet, { venue: "hyperliquid_perps", open: true, limit: 20 });
 const portfolio = await sdk.wallet.perpPortfolio(wallet, { venue: "hyperliquid_perps" });
-const quote = await sdk.wallet.bridgeQuote(wallet, {
+const prices = await sdk.wallet.bridgeQuote(wallet, {
   sourceVenue: "polymarket",
   destinationVenue: "hyperliquid",
   amount: "100",
 });
 ```
 
-If `/v3/wallets/{address}/perp-orders` or `/perp-portfolio` returns `503` with `{ cell_url }`, validate that `new URL(cell_url).origin` is in `resolveTrustedCellOrigins(baseUrl)` (the exact HTTPS allowlist for your environment) before retrying against a `WalletClient` configured with `baseUrl: cell_url`. Never forward credentials to an unverified origin.
+Polymarket Perps is served by a regional executor. When the base URL names one, perp reads and moves go there by themselves, but only to an origin on your environment's allowlist (`resolveTrustedCellOrigins(baseUrl)`). For a custom base URL, pass `trustedCellOrigins`.
+
+`bridgeQuote` only compares prices. To transfer collateral, use a move.
+
+## Move collateral
+
+A move takes collateral from one of the wallet's venue accounts to another, or out to the wallet itself.
+
+```ts
+const quote = await sdk.wallet.quoteMove(wallet, {
+  from: { venue: "hyperliquid", asset: "USDC" },
+  to: { venue: "predictfun", asset: "USDT" },
+  amount: "50",
+});
+// Show quote.amountIn, quote.minimumReceived and quote.feeUsd, then:
+const moved = await sdk.wallet.move(wallet, quote);
+```
+
+| Venue | Asset | |
+| --- | --- | --- |
+| `polymarket`, `polymarket_perps` | `pUSD` | |
+| `predictfun` | `USDT` | As a source, the wallet sends the transactions and pays BNB gas |
+| `hyperliquid` | `USDC` | |
+| `tempo` | `USDC.e` | As a source, needs a one-time approval (below) |
+| `polygon` | `pUSD`, `USDC.e` | Destination only: the wallet's own address |
+
+- `amount` is what leaves the source. With `deliverExactly: true` it is the least that must arrive; `maxAmount` then caps what may leave.
+- A quote lasts about three minutes and works once. It is plain JSON, so one process can price it and another can run it.
+- A bridge (`moved.type === "move"`) has arrived when `move` returns. Within Polymarket the transfer was only submitted: follow `moved.id` with `perpTransfer` (`perpDeposit`, `perpWithdraw`) or `withdrawal` (`withdraw`) until it is `confirmed`.
+- Before each signature the SDK checks that the request moves no more than the quote allows, only into the bridge's contracts or the wallet's own accounts. Otherwise it throws `SafetyCheckError` and nothing is signed. The bridge's order id is opaque, so the check cannot prove where the bridge will deliver.
+- If a move fails with `outcomeUnknown`, or the connection drops, read `getAction(error.step.id)` or call `move` again with the same quote. Never start with a new quote.
+
+**pUSD going from Polymarket to another venue** is paid to a single-use address that the bridge picks. The SDK cannot tell whose address it is, so it refuses until you vouch for it:
+
+```ts
+await sdk.wallet.move(wallet, quote, {
+  // Look providerRequestId up with the bridge and compare its deposit address with `to`.
+  approveDeposit: async ({ to, amountRaw, providerRequestId }) => isRelayDepositAddress(providerRequestId, to, amountRaw),
+});
+```
+
+## Tempo balances
+
+`status(wallet, { include: "tempo" })` adds the wallet's USDC.e on Tempo as `fundingSources`. It can fund moves and routed buys once the wallet has approved Permit2. Until then those calls throw `TempoApprovalRequiredError`:
+
+```ts
+try {
+  quote = await sdk.wallet.quoteMove(wallet, input);
+} catch (error) {
+  if (!(error instanceof TempoApprovalRequiredError)) throw error;
+  await sdk.wallet.approveTempo(wallet, error.approvals); // one or two transactions, once per wallet
+  quote = await sdk.wallet.quoteMove(wallet, input);
+}
+```
+
+`move` can throw it too; ask for a new quote after approving.
+
+## Routed orders
+
+`routedOrder` splits a buy across every venue the market is linked on, or a sell across every venue that holds the outcome.
+
+```ts
+await sdk.wallet.routedOrder(wallet, {
+  market, outcome: "Yes", side: "buy", size: 100,
+  limitPrice: 0.55,       // worst price of any order, before fees
+  maxPrice: 0.56,         // worst price with fees
+  timeInForce: "GTD",     // what does not fill at once rests, as one more signature
+  expiresAt,
+}, { approveRoute: (route) => confirm(route) });
+```
+
+Default `timeInForce` is `FAK`. `GTC` and `GTD` need `limitPrice`; `postOnly` needs one of them. The SDK refuses a plan that breaks your price, size, side or expiry before the wallet signs. `routeQuote` prices the same input without placing anything.
+
+## Buy with balances held elsewhere
+
+`tradePlans.prepareRouted` routes a buy and bridges what each venue is short of, from the balances you list. Each source carries the user's own cap.
+
+```ts
+const input = {
+  wallet, market, outcome: "Yes", size: 50, maxPrice: "0.6",
+  funding: [
+    { sourceChainId: "4217", sourceToken: TEMPO_USDCE, maxAmountRaw: "30000000", slippageBps: 50 },
+    { sourceChainId: "137", sourceToken: PUSD, maxAmountRaw: "30000000", slippageBps: 50 },
+  ],
+  tradeSubmitBefore,
+};
+const { route, legs } = await sdk.wallet.tradePlans.prepareRouted(input, { idempotencyKey });
+// Show `route`. Then, for each leg the user approved:
+for (const { index, plan } of legs) {
+  if (!plan) continue;
+  await sdk.wallet.tradePlans.runPrepared(plan, {
+    wallet, order: route.legs[index], funding: input.funding, tradeSubmitBefore,
+  }, { approveDeposit });
+}
+```
+
+- A plan may bridge from two sources at once (`plan.funding` and `plan.secondFunding`). Both must be on your list, within their caps, and pass the same checks. The order is placed once both arrive; if one does not, what arrived stays in `plan.tradingWallet`.
+- A leg with `status: "waiting_for_prior_funding"` gets its plan when you call `prepareRouted` again with the same input and `idempotencyKey`.
+- USDT on BNB Chain is sent by the wallet's own transactions. `runPrepared` refuses those plans: use `answer`, `execute` and `report`.
+- `completed` means a resting order is on the venue, or an immediate one filled at least partly: read `execution.filledSize`.
+
+## Trading fees
+
+Read what a wallet owes with `fees.summary`, and pay it with `fees.settleAll(wallet)`. Some partners are billed per venue. Others have one USD total (`unifiedOwedMicroUsd`) that can be paid on any of `availableRails`:
+
+```ts
+await sdk.wallet.fees.settle(wallet, "polymarket");                             // one venue's debt
+await sdk.wallet.fees.settle(wallet, { rail: "base:usdc" }, { maxUsd: 25 });    // the USD total
+```
+
+The SDK asks the wallet only for a single transfer of the settled amount to Kairos's fee treasury (`KAIROS_FEE_TREASURY`). It refuses `relay_bridge`, whose payment cannot be checked before signing.
+
+## Keep reading a wallet between visits
+
+A login lasts a day and needs the wallet present. With a grant, the wallet signs once and your API key can keep reading it. A grant can never trade or move funds.
+
+```ts
+// Your server, with `apiKey`:
+const challenge = await server.wallet.grants.challenge(wallet, { scopes: ["position:read", "trade:read"], expiresAt });
+// The user's browser, with `partnerId`. It refuses a challenge that differs from what you say it should be:
+const signature = await browser.wallet.grants.sign(wallet, challenge, { scopes: ["position:read", "trade:read"], expiresAt });
+// Your server, within five minutes:
+const grant = await server.wallet.grants.create(challenge.challengeId, signature);
+server.wallet.useGrant(wallet, grant);
+await server.wallet.positions(wallet); // no login
+```
+
+| Scope | Calls |
+| --- | --- |
+| `balance:read` | `status` |
+| `position:read` | `positions`, `perpPortfolio` |
+| `trade:read` | `orders`, `perpOrders` |
+| `quote:read` | `routeQuote`, `bridgeQuote` (a sell quote can reveal exact holdings: tell the user) |
+| `trade:prepare` | `tradePreview`: the unsigned orders a routed buy would place |
+
+Store the grant with the user it belongs to, and never let a client choose which grant to use. `expiresAt: null` means access until revoked; ask for it only when the user has agreed to that. A server that only reads through grants can leave `provider` out. Use your environment's central base URL.
+
+The wallet can review and end access itself, with no API key or login: `grants.list(wallet)`, `grants.reduce(wallet, id, { scopes, expiresAt })` and `grants.revoke(wallet, id)`.
+
+## Reconcile after an outage
+
+`orderRecovery(wallet, { from, until })` returns every Polymarket order and fill recorded in a past window of up to 24 hours, from one consistent snapshot. A fill's `fillId` equals `data.id` of its `trade.executed` webhook, so you can skip the ones you already have. Fills can be recorded late: ask for the same window again to find them. A window with more than 1,000 records answers `409`; use a shorter one.
 
 ## Privy and other embedded wallets
 

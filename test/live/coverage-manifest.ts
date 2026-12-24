@@ -206,6 +206,82 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     reason: "Cross-chain bridge quote; verified via unit contract",
     unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   },
+  "wallet.routeQuote": {
+    mode: "unit-only",
+    reason: "Needs a linked market the wallet can trade",
+    unitTest: "routeQuote: prices a route or a perpetual under the wallet's login, API key included",
+  },
+  "wallet.tradePreview": {
+    mode: "unit-only",
+    reason: "Needs a wallet's trade:prepare grant",
+    unitTest: "useGrant: covered reads carry the grant beside the API key, with no login and no wallet; the rest are unchanged",
+  },
+  "wallet.useGrant": {
+    mode: "unit-only",
+    reason: "Local grant setter; needs a wallet's grant",
+    unitTest: "useGrant: covered reads carry the grant beside the API key, with no login and no wallet; the rest are unchanged",
+  },
+  "wallet.orderRecovery": {
+    mode: "unit-only",
+    reason: "A new snapshot replaces the wallet's current one",
+    unitTest: "orderRecovery: follows the cursor alone through one snapshot, and starts afresh once when it expires",
+  },
+  "wallet.orderRecoveryPage": {
+    mode: "unit-only",
+    reason: "A new snapshot replaces the wallet's current one",
+    unitTest: "orderRecovery: follows the cursor alone through one snapshot, and starts afresh once when it expires",
+  },
+  "wallet.quoteMove": {
+    mode: "unit-only",
+    reason: "Prices a funds movement",
+    unitTest: "quoteMove: prices under the wallet's login and keeps what was asked for with the quote",
+  },
+  "wallet.move": {
+    mode: "unit-only",
+    reason: "Moves funds",
+    unitTest: "move: each route's own requests are signed or sent, in order, and the outcome names what it ran as",
+  },
+  "wallet.approveTempo": {
+    mode: "unit-only",
+    reason: "Sends on-chain approvals",
+    unitTest: "approveTempo: sends each approval on Tempo once the one before it is mined",
+  },
+  // GrantsClient
+  "wallet.grants.challenge": {
+    mode: "unit-only",
+    reason: "Opens a consent request for a wallet",
+    unitTest: "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  },
+  "wallet.grants.sign": {
+    mode: "unit-only",
+    reason: "Signs a consent",
+    unitTest: "grants.sign: refuses a challenge that differs from what was asked, before the wallet is prompted",
+  },
+  "wallet.grants.create": {
+    mode: "unit-only",
+    reason: "Creates a lasting grant",
+    unitTest: "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  },
+  "wallet.grants.request": {
+    mode: "unit-only",
+    reason: "Creates a lasting grant",
+    unitTest: "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  },
+  "wallet.grants.list": {
+    mode: "unit-only",
+    reason: "Signs an owner request",
+    unitTest: "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  },
+  "wallet.grants.reduce": {
+    mode: "unit-only",
+    reason: "Narrows a grant",
+    unitTest: "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  },
+  "wallet.grants.revoke": {
+    mode: "unit-only",
+    reason: "Ends a grant",
+    unitTest: "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  },
   "wallet.startAction": { mode: "live-write", sdkMethod: "wallet.startAction" },
   "wallet.getAction": { mode: "live-write", sdkMethod: "wallet.getAction" },
   "wallet.answerAction": { mode: "live-write", sdkMethod: "wallet.answerAction" },
@@ -216,6 +292,21 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     mode: "unit-only",
     reason: "Settles owed fees on-chain",
     unitTest: "fees.settle on Polymarket: signs the batch on Polygon, answers with the signature, reads until confirmed",
+  },
+  "wallet.fees.settleAll": {
+    mode: "unit-only",
+    reason: "Settles owed fees on-chain",
+    unitTest: "fees.settleAll: pays the USD total on the open settlement's rail, else the first one that can be checked",
+  },
+  "wallet.tradePlans.prepareRouted": {
+    mode: "unit-only",
+    reason: "Prepares a routed, bridged buy",
+    unitTest: "tradePlans.prepareRouted: sends the approved balances and limits under the wallet's login, an API key included",
+  },
+  "wallet.tradePlans.runPrepared": {
+    mode: "unit-only",
+    reason: "Bridges funds and places an order",
+    unitTest: "tradePlans.runPrepared: a plan funded from two approved sources signs both bridges, then executes",
   },
   "wallet.tradePlans.prepare": {
     mode: "unit-only",
@@ -518,6 +609,21 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "Submits a fee settlement signature",
     "fees.settle on Polymarket: signs the batch on Polygon, answers with the signature, reads until confirmed",
   ),
+  "execution:POST /v3/grants/challenge": unitOp(
+    "Opens a consent request for a wallet",
+    "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  ),
+  "execution:POST /v3/grants": unitOp(
+    "Creates a lasting grant",
+    "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  ),
+  "execution:POST /v3/grants/manage": unitOp(
+    "Lists, narrows or revokes grants with the owner's signature",
+    "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  ),
+  "execution:GET /v3/grants": unitOp("First-party Kairos session only; wallets use wallet.grants.list"),
+  "execution:PATCH /v3/grants/{id}": unitOp("First-party Kairos session only; wallets use wallet.grants.reduce"),
+  "execution:DELETE /v3/grants/{id}": unitOp("First-party Kairos session only; wallets use wallet.grants.revoke"),
   "execution:POST /v3/onchain-intents": unitOp(
     "Prepares an on-chain split/merge/redeem intent",
     "onchain.split: lowercase addresses, deposit wallet from status, Idempotency-Key, both signatures, Kairos submits, waits for confirmed",
@@ -555,8 +661,8 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "tradePlans.run: a Hyperliquid plan signs the Kairos order authorization for exactly this order",
   ),
   "execution:POST /v3/trade-plans/routed": unitOp(
-    "Prepares a routed trade plan",
-    "tradePlans.run: a Hyperliquid plan signs the Kairos order authorization for exactly this order",
+    "Prepares a routed, bridged buy",
+    "tradePlans.prepareRouted: sends the approved balances and limits under the wallet's login, an API key included",
   ),
   "execution:GET /v3/wallets/{address}": { mode: "live-read", sdkMethod: "wallet.status" },
   "execution:POST /v3/wallets/{address}/bridge-quote": unitOp(
@@ -569,6 +675,19 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "Client-order-id lookup; typed via execution.ts",
     "reads: status, open orders with query, positions, cancelAll payload",
   ),
+  "execution:GET /v3/wallets/{address}/orders/recovery": unitOp(
+    "A new snapshot replaces the wallet's current one",
+    "orderRecovery: follows the cursor alone through one snapshot, and starts afresh once when it expires",
+  ),
+  "execution:POST /v3/wallets/{address}/moves/quote": unitOp(
+    "Prices a funds movement",
+    "quoteMove: prices under the wallet's login and keeps what was asked for with the quote",
+  ),
+  "execution:POST /v3/wallets/{address}/perp-routes": unitOp("Staging pilot; no helper until production serves it"),
+  "execution:POST /v3/wallets/{address}/trade-preview": unitOp(
+    "Needs a wallet's trade:prepare grant",
+    "useGrant: covered reads carry the grant beside the API key, with no login and no wallet; the rest are unchanged",
+  ),
   "execution:GET /v3/wallets/{address}/perp-orders": { mode: "live-write", sdkMethod: "wallet.perpOrders" },
   "execution:GET /v3/wallets/{address}/perp-portfolio": { mode: "live-write", sdkMethod: "wallet.perpPortfolio" },
   "execution:GET /v3/wallets/{address}/perp-transfers/{id}": unitOp(
@@ -577,8 +696,8 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   ),
   "execution:GET /v3/wallets/{address}/positions": { mode: "live-write", sdkMethod: "wallet.positions" },
   "execution:POST /v3/wallets/{address}/route-quote": unitOp(
-    "Typed via execution.ts; routed order preview covered by wallet unit tests",
-    "a prepared route can be reviewed without signing and resumed without starting a different action",
+    "Needs a linked market the wallet can trade",
+    "routeQuote: prices a route or a perpetual under the wallet's login, API key included",
   ),
   "execution:GET /v3/wallets/{address}/withdrawals/{id}": unitOp(
     "Requires an existing withdrawal id",

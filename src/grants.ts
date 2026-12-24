@@ -68,7 +68,7 @@ export class GrantsClient {
   }
 
   /** Server-side, with your API key: ask for access to `wallet`. Pass the result to `sign`, wherever the wallet is. */
-  challenge(wallet: string, request: GrantRequest, opts: CallOptions = {}): Promise<GrantChallenge> {
+  async challenge(wallet: string, request: GrantRequest, opts: CallOptions = {}): Promise<GrantChallenge> {
     const body = { wallet: lowerAddress(wallet, "wallet"), scopes: sortedScopes(request.scopes), expiresAt: expiry(request.expiresAt) };
     return this.partner().post("/v3/grants/challenge", body, undefined, this.o.signal(opts));
   }
@@ -77,13 +77,13 @@ export class GrantsClient {
    * Check that the challenge asks for exactly `expected`, for this wallet and environment, then have the wallet sign it.
    * Works without an API key. Anything else throws `SafetyCheckError` before the wallet is asked.
    */
-  sign(wallet: string, challenge: GrantChallenge, expected: ExpectedGrant, opts: CallOptions = {}): Promise<string> {
+  async sign(wallet: string, challenge: GrantChallenge, expected: ExpectedGrant, opts: CallOptions = {}): Promise<string> {
     const request = this.checked(lowerAddress(wallet, "wallet"), challenge, expected);
     return this.prompt(request, opts);
   }
 
   /** Server-side, with the same API key as `challenge`: turn the signature into a grant. Pass it to `wallet.useGrant`. */
-  create(challengeId: string, signature: string, opts: CallOptions = {}): Promise<WalletGrant> {
+  async create(challengeId: string, signature: string, opts: CallOptions = {}): Promise<WalletGrant> {
     return this.partner().post("/v3/grants", { challengeId, signature }, undefined, this.o.signal(opts));
   }
 
@@ -99,7 +99,7 @@ export class GrantsClient {
   }
 
   /** Narrow a grant to `scopes` and an expiry no later than it has. Widening needs a new grant. One signature. */
-  reduce(wallet: string, grantId: string, to: GrantRequest, opts: CallOptions = {}): Promise<WalletGrant> {
+  async reduce(wallet: string, grantId: string, to: GrantRequest, opts: CallOptions = {}): Promise<WalletGrant> {
     return this.manage(wallet, "reduce", { grantId: canonicalId(grantId), scopes: sortedScopes(to.scopes), expiresAt: expiry(to.expiresAt) }, opts);
   }
 

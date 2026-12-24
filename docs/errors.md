@@ -5,8 +5,11 @@
 | Class | When Thrown | Key Fields |
 | --- | --- | --- |
 | `KairosError` | Any non-2xx HTTP response | `status`, `code`, `body`, `outcomeUnknown` |
-| `ActionFailedError` | A `/v3` wallet action reaches `failed` | `actionId`, `errorCode`, `outcomeUnknown` |
-| `FeeSettlementRequiredError` | Server requires unpaid fees to be settled first (`FEE_SETTLEMENT_REQUIRED`) | `status`, `body` |
+| `ActionFailedError` | A `/v3` wallet action reaches `failed`, or is still working when the client gives up | `step` (with its `id`), `errorCode`, `outcomeUnknown` |
+| `SafetyCheckError` | What Kairos prepared differs from what you asked for. Nothing was signed for that request | `prepared` |
+| `FeeSettlementRequiredError` | Unpaid fees must be settled first (`FEE_SETTLEMENT_REQUIRED`) | Per venue: `assetKey`, `owedRaw`, `thresholdRaw`. As a USD total: `unifiedOwedMicroUsd`, `thresholdMicroUsd` |
+| `TempoApprovalRequiredError` | The wallet has not approved Permit2 for its Tempo USDC.e (`TEMPO_APPROVAL_REQUIRED`) | `approvals`, for `wallet.approveTempo` |
+| `WaitTimeoutError` | A wait gave up while the work goes on. Read it again, never repeat it | `last` |
 | `PerpHistoryIncompleteError` | A paged perps history response returned `complete: false` | `cursor` |
 
 ## Checking Perps Errors

@@ -167,14 +167,15 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
 
   // Collateral leaving Polymarket Perps for another venue is bridged from the wallet's pUSD.
   const source = SOURCES[from === "polymarket_perps" ? "polymarket" : from];
-  const maxGas = request.maxGasCostRaw ?? (quote.maxOriginGasRaw ? ((BigInt(quote.maxOriginGasRaw) * 5n + 3n) / 4n).toString() : undefined);
+  // Without a cap of the caller's, the server allows 25% over the quoted gas, when it quoted any.
+  const maxGas = request.maxGasCostRaw !== undefined ? BigInt(request.maxGasCostRaw) : (BigInt(quote.maxOriginGasRaw ?? 0) * 5n + 3n) / 4n;
   const spend: BridgeSpend | undefined = source && {
     wallet,
     chainId: source.chainId,
     token: source.token,
     allows: (amount) => within(amount, source.decimals),
     until: BigInt(Math.floor(quote.expiresAtMs / 1000)) + PERMIT_GRACE_SECONDS,
-    ...(maxGas && !opts.sponsored ? { maxGas: BigInt(maxGas) } : {}),
+    ...(maxGas > 0n && !opts.sponsored ? { maxGas } : {}),
   };
   const bridge = spend && new BridgeCheck(spend, refuse);
   const type = actionType(from, to);
@@ -226,9 +227,9 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
     step = next;
     if (step.type !== type) refuse(`it runs as ${step.type}`);
     const { method, params } = step.request!;
-    // The same request may be asked for again, after a signature the server could not use.
+    // The same signature may be asked for again, after one the server could not use. A repeated transaction would spend twice.
     const key = JSON.stringify(step.request);
-    if (asked.has(key)) return;
+    if (asked.has(key) && method !== "eth_sendTransaction") return;
     if (method === "eth_sendTransaction") {
       if (type !== "move" || !bridge) return refuse("this route sends no transaction");
       bridge.transaction(params);

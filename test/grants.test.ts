@@ -81,7 +81,7 @@ test("grants.sign: refuses a challenge that differs from what was asked, before 
     const wallet = fakeWallet();
     // The browser half: a partner id, no API key.
     const client = new WalletClient({ baseUrl: "https://exec.test", partnerId: "Acme", provider: wallet.provider, fetch: fakeFetch([]).impl });
-    await assert.rejects(async () => client.grants.sign(CHECKSUMMED, challenge(edit), ASK), (e: unknown) => e instanceof SafetyCheckError, what);
+    await assert.rejects(client.grants.sign(CHECKSUMMED, challenge(edit), ASK), (e: unknown) => e instanceof SafetyCheckError, what);
     assert.deepEqual(wallet.methods(), [], what);
     assert.equal(await client.grants.sign(CHECKSUMMED, challenge(), ASK), SIG);
   }
@@ -92,10 +92,10 @@ test("grants: access until revoked must be asked for, and the API key half refus
   const grants = keyClient(impl).grants;
   await grants.request(CHECKSUMMED, { ...ASK, expiresAt: null });
   assert.equal((calls[0].body as { expiresAt: unknown }).expiresAt, null);
-  assert.throws(() => grants.challenge(CHECKSUMMED, { scopes: ASK.scopes } as GrantRequest), /expiresAt must be a date, or null/);
-  assert.throws(() => grants.challenge(CHECKSUMMED, { scopes: ["trade:read", "trade:read"], expiresAt: null }), /each permission once/);
+  await assert.rejects(grants.challenge(CHECKSUMMED, { scopes: ASK.scopes } as GrantRequest), /expiresAt must be a date, or null/);
+  await assert.rejects(grants.challenge(CHECKSUMMED, { scopes: ["trade:read", "trade:read"], expiresAt: null }), /each permission once/);
   const partner = new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: fakeWallet().provider, fetch: impl });
-  assert.throws(() => partner.grants.challenge(CHECKSUMMED, ASK), /with your API key/);
+  await assert.rejects(partner.grants.challenge(CHECKSUMMED, ASK), /with your API key/);
   assert.throws(() => partner.useGrant(CHECKSUMMED, GRANT), /only with the API key/);
 });
 
