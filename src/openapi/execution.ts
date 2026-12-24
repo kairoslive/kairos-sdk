@@ -896,6 +896,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/orders/routes/{id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["cancelRoute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/perps/account": {
         parameters: {
             query?: never;
@@ -1360,6 +1376,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/perps/route-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["quotePerpRoutePreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/positions/exposure": {
         parameters: {
             query?: never;
@@ -1368,6 +1400,86 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getPositionsExposure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collateral/moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCollateralMoves"];
+        put?: never;
+        post: operations["createCollateralMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collateral/moves/{intent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCollateralMove"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collateral/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["quoteCollateralMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collateral/quotes/{quote_id}/authorization": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["authorizeCollateralQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/collateral/rails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCollateralRails"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1534,6 +1646,70 @@ export type paths = {
         get?: never;
         put?: never;
         post: operations["answerFeeSettlement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listWalletGrants"];
+        put?: never;
+        post: operations["createWalletGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["revokeWalletGrant"];
+        options?: never;
+        head?: never;
+        patch: operations["reduceWalletGrant"];
+        trace?: never;
+    };
+    "/v3/grants/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["challengeWalletGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/grants/manage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["manageWalletGrants"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1748,6 +1924,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v3/wallets/{address}/moves/quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["quoteWalletMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v3/wallets/{address}/orders": {
         parameters: {
             query?: never;
@@ -1772,6 +1964,22 @@ export type paths = {
             cookie?: never;
         };
         get: operations["getWalletOrderByClientId"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/wallets/{address}/orders/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getWalletOrderRecoverySnapshot"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1806,6 +2014,22 @@ export type paths = {
         get: operations["getWalletPerpPortfolio"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v3/wallets/{address}/perp-routes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startWalletPerpetualRoute"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1860,6 +2084,22 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/v3/wallets/{address}/trade-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewUnsignedTrade"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v3/wallets/{address}/withdrawals/{id}": {
         parameters: {
             query?: never;
@@ -1897,6 +2137,75 @@ export type components = {
                 link_with?: string;
                 trading_linked: boolean;
             }[];
+        };
+        CollateralLedgerRef: {
+            class: "spot" | "perp" | "margin" | "cash" | "shard" | "external";
+            shard?: number | null;
+            venue: string;
+        };
+        CollateralMoveOpened: {
+            created: boolean;
+            created_at_ms: number;
+            idempotency_key: string;
+            intent_id: string;
+            state: string;
+        };
+        CollateralMoveRequest: {
+            amount_usdc: string;
+            destination: components["schemas"]["CollateralLedgerRef"];
+            quote_id: string;
+            source: components["schemas"]["CollateralLedgerRef"];
+        };
+        CollateralMoveStatus: {
+            amount_usdc: string;
+            bridge_fee_usdc: string;
+            destination: components["schemas"]["CollateralLedgerRef"];
+            failure_reason?: string | null;
+            idempotency_key: string;
+            intent_id: string;
+            received_usdc?: string | null;
+            refund_reason?: string | null;
+            source: components["schemas"]["CollateralLedgerRef"];
+            state: string;
+            tx_hashes: string[];
+            updated_at_ms: number;
+        };
+        CollateralQuoteRequest: {
+            amount_usdc: string;
+            deliver_exactly: boolean;
+            destination: components["schemas"]["CollateralLedgerRef"];
+            source: components["schemas"]["CollateralLedgerRef"];
+        };
+        CollateralQuoteResponse: {
+            amount_usdc: string;
+            bridge_eta_p50_ms?: number | null;
+            bridge_eta_p95_ms?: number | null;
+            bridge_eta_state: string;
+            bridge_fee_usdc: string;
+            bridge_quote_unavailable: boolean;
+            bridge_route_label: string;
+            bridge_unavailable_reason?: "no_route" | "foreign_owner" | "user_present_rail" | "route_disabled" | "origin_unsupported" | "amount_too_low" | "insufficient_liquidity" | "rate_limited" | "provider_unavailable" | "address_unresolved";
+            destination: components["schemas"]["CollateralLedgerRef"];
+            estimated_receive_usdc?: string | null;
+            expires_at_ms: number;
+            quote_id: string;
+            rail_id: string;
+            receive_usdc: string;
+            source: components["schemas"]["CollateralLedgerRef"];
+            total_debit_usdc: string;
+            user_present: boolean;
+        };
+        CollateralQuoteSignatures: {
+            mapping: string;
+            transfer: string;
+        };
+        CollateralRail: {
+            automated: boolean;
+            destination: components["schemas"]["CollateralLedgerRef"];
+            rail_id: string;
+            route_label: string;
+            source: components["schemas"]["CollateralLedgerRef"];
+            user_present: boolean;
         };
         FundingOutcome: {
             hold_id?: string;
@@ -2181,7 +2490,7 @@ export type components = {
             url?: string | null;
         };
         OrderErrorActionType: "enable_trading" | "reenable_trading" | "update_policies" | "regenerate_api_key" | "contact_support" | "retry" | "review_order" | "adjust_price" | "adjust_size" | "browse_markets" | "refresh_market" | "create_new_order" | "add_funds" | "reduce_size" | "swap_usdc" | "add_matic" | "approve_usdc" | "approve_ctf" | "retry_approval" | "wait_and_retry" | "check_status" | "use_limit_order" | "update_kalshi_credentials" | "enable_bridge_funding";
-        OrderErrorCode: "AUTH_CREDENTIALS_NOT_FOUND" | "AUTH_CREDENTIALS_INVALID" | "AUTH_POLICY_OUTDATED" | "AUTH_INSUFFICIENT_SCOPE" | "AUTH_POLYMARKET_API_KEY_INVALID" | "AUTH_TURNKEY_WALLET_NOT_FOUND" | "AUTH_TURNKEY_AUTH_FAILED" | "AUTH_TURNKEY_SIGNING_FAILED" | "VALIDATION_INVALID_ORDER" | "VALIDATION_INVALID_PRICE" | "VALIDATION_INVALID_SIZE" | "VALIDATION_MARKET_NOT_FOUND" | "VALIDATION_TOKEN_NOT_FOUND" | "VALIDATION_ORDER_EXPIRED" | "VALIDATION_MARKET_NOT_SETTLED_ON_CHAIN" | "AUTH_IDENTITY_MISMATCH" | "FUNDS_INSUFFICIENT_USDC" | "FUNDS_INSUFFICIENT_GAS" | "FUNDS_INSUFFICIENT_TOTAL" | "FUNDS_INSUFFICIENT_BALANCE" | "FUNDS_COLLATERAL_LOCATION" | "ALLOWANCE_USDC_NOT_SET" | "ALLOWANCE_CTF_NOT_SET" | "ALLOWANCE_APPROVAL_FAILED" | "NETWORK_RPC_ERROR" | "NETWORK_TIMEOUT" | "NETWORK_HTTP_ERROR" | "NETWORK_ERROR" | "EXCHANGE_POLYMARKET_API_ERROR" | "EXCHANGE_POLYMARKET_UNAUTHORIZED" | "EXCHANGE_POLYMARKET_MARKET_CLOSED" | "EXCHANGE_POLYMARKET_RATE_LIMITED" | "EXCHANGE_KALSHI_API_ERROR" | "EXCHANGE_KALSHI_UNAUTHORIZED" | "EXCHANGE_KALSHI_MARKET_CLOSED" | "EXCHANGE_ERROR" | "EXCHANGE_UNSUPPORTED" | "CELL_UNAVAILABLE" | "SIGNING_UNAVAILABLE" | "SIGNATURE_EIP712_FAILED" | "SIGNATURE_ERROR" | "GAS_ESTIMATION_FAILED" | "TRANSACTION_FAILED" | "GAS_SPONSORSHIP_FAILED" | "TRANSACTION_TIMEOUT" | "MARKET_NOT_READY" | "MARKET_PAUSED" | "MARKET_INSUFFICIENT_LIQUIDITY" | "ORDERBOOK_UNAVAILABLE" | "MARKET_FOK_NOT_FILLED" | "MARKET_ORDER_SIZE_EXCEEDS_MAX" | "DATABASE_ERROR" | "DATABASE_CREDENTIAL_DECRYPTION_FAILED" | "INTERNAL_ERROR" | "FORBIDDEN" | "REQUEST_INVALID" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE";
+        OrderErrorCode: "AUTH_CREDENTIALS_NOT_FOUND" | "AUTH_CREDENTIALS_INVALID" | "AUTH_POLICY_OUTDATED" | "AUTH_INSUFFICIENT_SCOPE" | "AUTH_IMPORTED_WALLET_UNUSABLE" | "AUTH_POLYMARKET_API_KEY_INVALID" | "AUTH_TURNKEY_WALLET_NOT_FOUND" | "AUTH_TURNKEY_AUTH_FAILED" | "AUTH_TURNKEY_SIGNING_FAILED" | "VALIDATION_INVALID_ORDER" | "VALIDATION_INVALID_PRICE" | "VALIDATION_INVALID_SIZE" | "VALIDATION_MARKET_NOT_FOUND" | "VALIDATION_TOKEN_NOT_FOUND" | "VALIDATION_ORDER_EXPIRED" | "VALIDATION_MARKET_NOT_SETTLED_ON_CHAIN" | "AUTH_IDENTITY_MISMATCH" | "FUNDS_INSUFFICIENT_USDC" | "FUNDS_INSUFFICIENT_GAS" | "FUNDS_INSUFFICIENT_TOTAL" | "FUNDS_INSUFFICIENT_BALANCE" | "FUNDS_COLLATERAL_LOCATION" | "ALLOWANCE_USDC_NOT_SET" | "ALLOWANCE_CTF_NOT_SET" | "ALLOWANCE_APPROVAL_FAILED" | "NETWORK_RPC_ERROR" | "NETWORK_TIMEOUT" | "NETWORK_HTTP_ERROR" | "NETWORK_ERROR" | "EXCHANGE_POLYMARKET_API_ERROR" | "EXCHANGE_POLYMARKET_UNAUTHORIZED" | "EXCHANGE_POLYMARKET_MARKET_CLOSED" | "EXCHANGE_POLYMARKET_RATE_LIMITED" | "EXCHANGE_KALSHI_API_ERROR" | "EXCHANGE_KALSHI_UNAUTHORIZED" | "EXCHANGE_KALSHI_MARKET_CLOSED" | "EXCHANGE_ERROR" | "EXCHANGE_UNSUPPORTED" | "CELL_UNAVAILABLE" | "SIGNING_UNAVAILABLE" | "SIGNATURE_EIP712_FAILED" | "SIGNATURE_ERROR" | "GAS_ESTIMATION_FAILED" | "TRANSACTION_FAILED" | "GAS_SPONSORSHIP_FAILED" | "TRANSACTION_TIMEOUT" | "MARKET_NOT_READY" | "MARKET_PAUSED" | "MARKET_INSUFFICIENT_LIQUIDITY" | "ORDERBOOK_UNAVAILABLE" | "MARKET_FOK_NOT_FILLED" | "MARKET_ORDER_SIZE_EXCEEDS_MAX" | "DATABASE_ERROR" | "DATABASE_CREDENTIAL_DECRYPTION_FAILED" | "INTERNAL_ERROR" | "FORBIDDEN" | "REQUEST_INVALID" | "NOT_FOUND" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "RATE_LIMITED" | "SERVICE_UNAVAILABLE";
         OrderErrorDetails: {
             actions: components["schemas"]["OrderErrorAction"][];
             code: components["schemas"]["OrderErrorCode"];
@@ -2651,17 +2960,21 @@ export type components = {
             ceiling_all_in: boolean;
             client_route_id?: string;
             collateral: "skip" | "check" | "fund";
+            expiration_minutes?: number;
             market_id: string;
             max_bridge_fee_usdc?: string;
             max_effective_price?: string;
             max_funding_wait_ms?: number;
             min_planned?: string;
             outcome?: string | null;
+            post_only: boolean;
+            price?: string;
             provider: string;
             quantity: string;
             shard_funding?: boolean;
             side?: "yes" | "no" | null;
             slippage_cents?: number | null;
+            time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
         };
         OrderRouteBuyResponse: {
             legs: components["schemas"]["OrderRouteBuyLegResult"][];
@@ -2680,15 +2993,21 @@ export type components = {
         };
         OrderRouteCloseRequest: {
             client_route_id?: string | null;
+            expiration_minutes?: number;
             leg_caps?: {
                 provider: string;
                 quantity: string;
             }[] | null;
             market_id: string;
+            max_effective_price?: string;
             outcome?: string | null;
+            post_only: boolean;
+            price?: string;
             provider: string;
+            quantity?: string;
             side?: "yes" | "no" | null;
             slippage_cents: number | null;
+            time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
         };
         OrderRouteCloseResponse: {
             closing: string;
@@ -2740,11 +3059,15 @@ export type components = {
             est_cost?: string;
             est_fee: string;
             est_notional: string;
+            expiration_minutes?: number | null;
             limit_price: string;
             market_id: string;
             needs_bridge?: boolean;
+            post_only?: boolean;
             provider: string;
             quantity: string;
+            role?: "taker" | "maker";
+            time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
             token_id: string;
         };
         OrderRouteQuoteResponse: {
@@ -2758,19 +3081,28 @@ export type components = {
             legs: components["schemas"]["OrderRouteQuoteLeg"][];
             link_id?: string | null;
             link_title?: string | null;
+            max_effective_price?: string | null;
             notes: string[];
             planned: string;
+            post_only?: boolean;
+            price?: string;
             requested: string;
             routed: boolean;
+            sor_fee_estimate?: components["schemas"]["SorFeeEstimate"] | null;
             stop?: "filled" | "exhausted" | "effective_cap" | "below_minimum" | null;
+            sweep_quantity?: string;
+            time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
+            unallocated?: string;
             unfilled: string;
         };
         OrderRouteView: {
             action: "buy" | "sell";
             avg_fill_price_bps?: number | null;
+            can_cancel?: boolean;
             completed_at?: string | null;
             created_at: string;
             filled_qty: string;
+            has_resting_legs?: boolean;
             id: string;
             legs: {
                 avg_fill_price_bps?: number | null;
@@ -2783,14 +3115,19 @@ export type components = {
                 planned_limit_price_bps: number;
                 planned_qty: string;
                 provider: string;
+                role?: "taker" | "maker";
+                time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
                 token_id?: string | null;
             }[];
+            limit_price_bps?: string | null;
             market_id: string;
             market_link_id?: string | null;
+            post_only?: boolean;
             provider: string;
             requested_qty: string;
             side: string;
-            status: string;
+            status: "submitting" | "live" | "cancelling" | "filled" | "partial" | "cancelled" | "failed";
+            time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
         };
         OrderSetAllowancesRequest: {
             turnkey_org_id: string;
@@ -3104,6 +3441,34 @@ export type components = {
             outcome: string | null;
             token_id: string;
         };
+        SorFeeEstimate: {
+            benchmarkBookAgeMs?: {
+                [key: string]: number;
+            };
+            benchmarkEligibleVenues?: string[];
+            benchmarkExcludedVenues?: {
+                [key: string]: string;
+            };
+            benchmarkKind: "second_best_venue" | "reference_venue" | "best_single_venue";
+            benchmarkOverlapQty?: string;
+            benchmarkUnavailableReason?: string | null;
+            benchmarkVenue: string | null;
+            billingMode: "legacy_per_leg" | "sor_shadow" | "sor_active";
+            estimatedAllInPrice?: string;
+            estimatedBenchmarkPrice: string | null;
+            estimatedBridgeCostUsd?: string;
+            estimatedExecutionPrice?: string;
+            estimatedFillPrice: string;
+            estimatedKairosFeeUsd: string;
+            estimatedPartnerFeeUsd: string;
+            estimatedSavingsBps: string;
+            estimatedSavingsUsd: string;
+            estimatedTotalFeeUsd: string;
+            isEstimate: boolean;
+            isFullClose?: boolean;
+            maxFeeUsd: string | null;
+            uncapped: boolean;
+        };
         SyntheticBookCreateResponse: {
             created: boolean;
             expires_at_ms: number;
@@ -3153,7 +3518,7 @@ export type components = {
             target_status: "cancelled" | "expired";
             verified_at?: string | null;
         };
-        WalletAction: components["schemas"]["WalletSetupAction"] | components["schemas"]["WalletOrderAction"] | components["schemas"]["WalletRoutedOrderAction"] | components["schemas"]["WalletComboQuoteAction"] | components["schemas"]["WalletComboAction"] | components["schemas"]["WalletCancelAction"] | components["schemas"]["WalletLoginAction"] | components["schemas"]["WalletPerpSetupAction"] | components["schemas"]["WalletPerpOrderAction"] | components["schemas"]["WalletPerpCancelAction"] | components["schemas"]["WalletPerpDepositAction"] | components["schemas"]["WalletPerpWithdrawAction"] | components["schemas"]["WalletWithdrawAction"];
+        WalletAction: components["schemas"]["WalletSetupAction"] | components["schemas"]["WalletOrderAction"] | components["schemas"]["WalletRoutedOrderAction"] | components["schemas"]["WalletComboQuoteAction"] | components["schemas"]["WalletComboAction"] | components["schemas"]["WalletCancelAction"] | components["schemas"]["WalletLoginAction"] | components["schemas"]["WalletPerpSetupAction"] | components["schemas"]["WalletPerpOrderAction"] | components["schemas"]["WalletPerpCancelAction"] | components["schemas"]["WalletPerpDepositAction"] | components["schemas"]["WalletPerpWithdrawAction"] | components["schemas"]["WalletWithdrawAction"] | components["schemas"]["WalletMoveAction"];
         WalletActionAnswer: {
             kalshiSignature?: {
                 signature: string;
@@ -3183,6 +3548,7 @@ export type components = {
                 index?: number;
                 of?: number;
             };
+            move?: Record<string, never>;
             operation?: {
                 compact: string;
                 method: "POST" | "DELETE";
@@ -3194,15 +3560,16 @@ export type components = {
             orderRequest?: components["schemas"]["WalletEip1193Request"];
             proxy?: string;
             request: components["schemas"]["WalletEip1193Request"] | null;
-            result: components["schemas"]["WalletSetupResult"] | components["schemas"]["WalletOrderResult"] | components["schemas"]["WalletRoutedOrderResult"] | components["schemas"]["WalletComboResult"] | components["schemas"]["WalletCancelResult"] | components["schemas"]["WalletLoginResult"] | components["schemas"]["WalletPerpSetupResult"] | components["schemas"]["WalletPerpOrderResult"] | components["schemas"]["WalletPerpCancelResult"] | components["schemas"]["WalletPerpTransfer"] | components["schemas"]["WalletWithdrawal"] | null;
+            result: components["schemas"]["WalletSetupResult"] | components["schemas"]["WalletOrderResult"] | components["schemas"]["WalletRoutedOrderResult"] | components["schemas"]["WalletComboResult"] | components["schemas"]["WalletCancelResult"] | components["schemas"]["WalletLoginResult"] | components["schemas"]["WalletPerpSetupResult"] | components["schemas"]["WalletPerpOrderResult"] | components["schemas"]["WalletPerpCancelResult"] | components["schemas"]["WalletPerpTransfer"] | components["schemas"]["WalletWithdrawal"] | components["schemas"]["WalletMoveResult"] | null;
             route?: components["schemas"]["WalletRoute"];
             status: components["schemas"]["WalletStepStatus"];
             termsVersion?: number;
-            type: "setup" | "order" | "routed_order" | "combo" | "comboQuote" | "cancel" | "login" | "perpSetup" | "perpOrder" | "perpCancel" | "perpDeposit" | "perpWithdraw" | "withdraw";
+            type: "setup" | "order" | "routed_order" | "combo" | "comboQuote" | "cancel" | "login" | "perpSetup" | "perpOrder" | "perpCancel" | "perpDeposit" | "perpWithdraw" | "withdraw" | "move";
             venue: components["schemas"]["WalletVenue"] | components["schemas"]["WalletPerpVenue"] | null;
         };
         WalletAddress: string;
         WalletApiError: {
+            approvals?: components["schemas"]["WalletTempoApprovals"];
             code?: string;
             error: string;
             errorCode?: string;
@@ -3297,7 +3664,7 @@ export type components = {
                 [key: string]: unknown;
             };
         };
-        WalletErrorCode: "NO_MATCH" | "VENUE_REJECTED" | "ORDER_OUTCOME_UNKNOWN" | "CANCEL_OUTCOME_UNKNOWN" | "SIGNATURE_EXPIRED" | "CLIENT_ORDER_ID_CONFLICT" | "HYPERLIQUID_AGENT_MISSING" | "NO_QUOTES" | "SIZE_TOO_LARGE" | "PRICE_LIMIT" | "VENUE_PAUSED" | "PERPS_NOT_SET_UP" | "PROXY_ALREADY_ACTIVE" | "PROXY_CHANGED" | "PROXY_EXPIRING" | "CUSTODY_UNSUPPORTED" | "PERPS_SETUP_REFUSED" | "PERPS_SETUP_OUTCOME_UNKNOWN" | "PERPS_FUNDING_IN_FLIGHT" | "PERPS_FUNDING_REFUSED" | "PERPS_FUNDING_OUTCOME_UNKNOWN" | "WITHDRAW_IN_FLIGHT" | "WITHDRAW_REFUSED" | "WITHDRAW_OUTCOME_UNKNOWN" | "INSUFFICIENT_AVAILABLE_BALANCE" | "FEE_SETTLEMENT_REQUIRED" | "FEE_QUOTE_STALE" | "MARKET_CLOSED" | "VENUE_UNAVAILABLE";
+        WalletErrorCode: "NO_MATCH" | "VENUE_REJECTED" | "ORDER_OUTCOME_UNKNOWN" | "CANCEL_OUTCOME_UNKNOWN" | "SIGNATURE_EXPIRED" | "CLIENT_ORDER_ID_CONFLICT" | "HYPERLIQUID_AGENT_MISSING" | "NO_QUOTES" | "SIZE_TOO_LARGE" | "PRICE_LIMIT" | "VENUE_PAUSED" | "PERPS_PROTECTIVE_ORDER" | "PERPS_NOT_SET_UP" | "PROXY_ALREADY_ACTIVE" | "PROXY_CHANGED" | "PROXY_EXPIRING" | "CUSTODY_UNSUPPORTED" | "PERPS_SETUP_REFUSED" | "PERPS_SETUP_OUTCOME_UNKNOWN" | "PERPS_FUNDING_IN_FLIGHT" | "PERPS_FUNDING_REFUSED" | "PERPS_FUNDING_OUTCOME_UNKNOWN" | "WITHDRAW_IN_FLIGHT" | "WITHDRAW_REFUSED" | "WITHDRAW_OUTCOME_UNKNOWN" | "INSUFFICIENT_AVAILABLE_BALANCE" | "FEE_SETTLEMENT_REQUIRED" | "FEE_QUOTE_STALE" | "MARKET_CLOSED" | "VENUE_UNAVAILABLE";
         WalletEstimatedFee: {
             assetKey: string;
             decimals: number;
@@ -3308,20 +3675,27 @@ export type components = {
             partnerMaxFeeBps: number;
             totalFee: string;
         };
+        WalletFeeRail: "polygon:pusd" | "bsc:usdt" | "arbitrum:usdc" | "base:usdc" | "relay_bridge";
         WalletFeeSettlement: {
+            amountMicroUsd?: string | null;
             amountRaw: string;
             assetKey: string;
             chainId: string;
             decimals: number;
+            destTxHash?: string | null;
             expiresAt: string | null;
             failure: string | null;
             holdingWallet: string;
             id: string;
-            status: "awaiting_signature" | "submitted" | "confirmed" | "failed" | "expired";
+            rail?: components["schemas"]["WalletFeeRail"] | null;
+            relayRequestId?: string | null;
+            sourceChainId?: string | null;
+            sourceToken?: string | null;
+            status: "awaiting_signature" | "submitted" | "confirmed" | "failed" | "expired" | "refunded";
             token: string;
             transactionHash: string | null;
             treasury: string;
-            venue: "polymarket" | "predictfun";
+            venue: "polymarket" | "predictfun" | null;
             walletRequest: components["schemas"]["WalletFeeWalletRequest"] | null;
         };
         WalletFeeSettlementAnswer: {
@@ -3331,7 +3705,10 @@ export type components = {
             wallet: components["schemas"]["WalletAddress"];
         };
         WalletFeeSettlementCreateRequest: {
-            venue: "polymarket" | "predictfun";
+            rail?: components["schemas"]["WalletFeeRail"];
+            sourceChainId?: string;
+            sourceToken?: string;
+            venue?: "polymarket" | "predictfun";
             wallet: components["schemas"]["WalletAddress"];
         };
         WalletFeeSettlementRequiredError: {
@@ -3340,6 +3717,11 @@ export type components = {
             error: string;
             owedRaw: string;
             thresholdRaw: string;
+        } | {
+            code: "FEE_SETTLEMENT_REQUIRED";
+            error: string;
+            thresholdMicroUsd: string;
+            unifiedOwedMicroUsd: string;
         };
         WalletFeeShape: components["schemas"]["WalletFeeShapeFlat"] | components["schemas"]["WalletFeeShapeCurve"] | components["schemas"]["WalletFeeShapeParabolic"];
         WalletFeeShapeCurve: {
@@ -3359,6 +3741,9 @@ export type components = {
             model: "parabolic";
         };
         WalletFeeSummary: {
+            availableRails?: components["schemas"]["WalletFeeRail"][];
+            unifiedOwedMicroUsd?: string | null;
+            unifiedSettlement?: components["schemas"]["WalletFeeSettlement"] | null;
             venues: components["schemas"]["WalletFeeVenue"][];
         };
         WalletFeeVenue: {
@@ -3376,6 +3761,31 @@ export type components = {
             kind: "signature" | "transaction";
             request: components["schemas"]["WalletEip1193Request"];
         };
+        WalletFundingSourceStatus: {
+            approvals?: components["schemas"]["WalletTempoApprovals"];
+            approved?: boolean;
+            balance: string | null;
+            balanceUnavailable?: true;
+            chainId: "4217";
+            currency: "USDC.e";
+            source: "tempo";
+            token: string;
+        };
+        WalletGrant: {
+            createdAt: string;
+            expiresAt: string | null;
+            id: string;
+            lastUsedAt: string | null;
+            partnerId: string;
+            partnerName: string;
+            revokedAt: string | null;
+            scopes: components["schemas"]["WalletGrantScopes"];
+            wallet: string;
+        };
+        WalletGrantList: {
+            grants: components["schemas"]["WalletGrant"][];
+        };
+        WalletGrantScopes: ("balance:read" | "position:read" | "trade:read" | "quote:read" | "trade:prepare")[];
         WalletHyperliquidBuilderFee: {
             assetKey: string;
             builderFeeBps: string;
@@ -3392,6 +3802,33 @@ export type components = {
         WalletLoginResult: {
             expiresAt: string;
             token: string;
+        };
+        WalletMoveAction: {
+            quoteId: string;
+            type: "move";
+        };
+        WalletMoveResult: {
+            amountIn?: string;
+            arrivalConfirmed?: boolean;
+            confirmedArrivalRaw?: string | null;
+            error?: string | null;
+            estimatedReceived?: string;
+            feeUsd?: string;
+            from?: Record<string, never>;
+            hop?: number;
+            hop1?: Record<string, never>;
+            hops?: number;
+            minimumReceived?: string;
+            perpTransfer?: Record<string, never>;
+            phase?: string;
+            providerAcked?: boolean;
+            providerRequestId?: string | null;
+            quoteId?: string;
+            rail?: string;
+            recipient?: string;
+            settlementId?: string | null;
+            state?: string;
+            to?: Record<string, never>;
         };
         WalletOnchainBatch: {
             calls: components["schemas"]["WalletOnchainCall"][];
@@ -3576,6 +4013,7 @@ export type components = {
         };
         WalletPerpCancelAction: {
             clientOrderId: string;
+            openingOnly: boolean;
             termsVersion?: 1;
             type: "perpCancel";
             venue: components["schemas"]["WalletPerpVenue"];
@@ -3583,6 +4021,7 @@ export type components = {
         WalletPerpCancelResult: {
             cancelled?: boolean;
             clientOrderId?: string;
+            filledSize?: string;
             message?: string | null;
             order?: components["schemas"]["WalletPerpOrderRow"];
             orderId?: string;
@@ -3594,6 +4033,19 @@ export type components = {
             amount: string;
             type: "perpDeposit";
             venue: "polymarket_perps";
+        };
+        WalletPerpFundingBudget: {
+            maxDebit: string;
+            maxFeeUsd: string;
+            maxWaitMs: number;
+            source: {
+                asset: string;
+                venue: string;
+            };
+        };
+        WalletPerpObservation: {
+            observedAt: string | null;
+            status: "recent" | "stale" | "unverified";
         };
         WalletPerpOrderAction: {
             clientOrderId?: string;
@@ -3631,11 +4083,17 @@ export type components = {
         };
         WalletPerpOrderRow: components["schemas"]["PerpOrder"];
         WalletPerpOrdersResponse: {
+            nextCursor?: string;
             orders: components["schemas"]["WalletPerpOrderRow"][];
             venue: string;
         };
         WalletPerpPortfolio: {
             account: components["schemas"]["PerpAccount"] | null;
+            authorizationExpiresAt?: string | null;
+            observations?: {
+                margin: components["schemas"]["WalletPerpObservation"];
+                positions: components["schemas"]["WalletPerpObservation"];
+            };
             observedAt: string | null;
             positions: components["schemas"]["PerpPosition"][];
             readAt: string;
@@ -3679,7 +4137,7 @@ export type components = {
             venue: "polymarket_perps";
         };
         WalletPlanErrorView: {
-            code: "OUTCOME_UNKNOWN" | "PLAN_EXPIRED" | "TRADE_EXPIRED" | "FUNDING_EXPIRED" | "FUNDING_SHORTFALL" | "COLLATERAL_CHANGED" | "VENUE_REJECTED" | "PREFLIGHT_REFUSED" | "NATIVE_NOT_DISPATCHED";
+            code: "OUTCOME_UNKNOWN" | "PLAN_EXPIRED" | "TRADE_EXPIRED" | "FUNDING_EXPIRED" | "FUNDING_SHORTFALL" | "COLLATERAL_CHANGED" | "VENUE_REJECTED" | "NO_MATCH" | "PREFLIGHT_REFUSED" | "NATIVE_NOT_DISPATCHED";
             message: string;
             nextAction: "reconcile" | "inspect_funds";
         };
@@ -3731,23 +4189,34 @@ export type components = {
             legs?: {
                 clientOrderId?: string | null;
                 delivered?: string;
+                destinationHold?: string;
                 effectiveLimit?: string;
                 estCost?: string;
                 estFee?: string;
+                expiresAt?: number | null;
+                expiryPolicy?: "session_bounded";
+                feeBillingScope?: "per_leg" | "route_parent";
                 market?: string;
                 outcome?: string;
+                postOnly?: boolean;
                 price?: string;
+                role?: "taker" | "maker";
                 size?: string;
                 timeInForce?: string;
                 venue?: components["schemas"]["WalletVenue"];
             }[];
+            limitPrice?: string;
             linkId?: string;
             linkTitle?: string;
             notes?: string[];
             planned?: string;
             requested?: string;
+            signatureCount?: number;
             stop?: string;
+            sweepQuantity?: string;
+            unallocated?: string;
             unfilled?: string;
+            unplaced?: string | null;
         };
         WalletRoutedFundingInput: components["schemas"]["WalletRoutedFundingSource"] | components["schemas"]["WalletRoutedFundingSource"][];
         WalletRoutedFundingSource: components["schemas"]["WalletTradePlanFundingInput"] & ({
@@ -3758,15 +4227,23 @@ export type components = {
             maxGasCostRaw?: "0";
             sourceChainId?: "137";
             sourceToken?: string;
+        } | {
+            maxGasCostRaw?: "0";
+            sourceChainId?: "4217";
+            sourceToken?: string;
         });
         WalletRoutedOrderAction: {
             clientOrderId?: string;
+            expiresAt?: number;
+            limitPrice?: string;
             market: string;
             maxPrice?: string;
             outcome: string;
+            postOnly: boolean;
+            side: "buy" | "sell";
             size: string;
             slippageCents?: number;
-            timeInForce: "FAK" | "IOC";
+            timeInForce: "FAK" | "IOC" | "GTC" | "GTD";
             type: "routedOrder";
         };
         WalletRoutedOrderResult: components["schemas"]["WalletRoute"] & {
@@ -3813,6 +4290,8 @@ export type components = {
         };
         WalletStatus: {
             balance?: string | null;
+            balanceUnavailable?: true;
+            fundingSources?: components["schemas"]["WalletFundingSourceStatus"][];
             next: "setup" | "wait" | "fund" | "blocked" | null;
             ready: boolean;
             tradingWallet?: string | null;
@@ -3822,6 +4301,14 @@ export type components = {
             wallet: components["schemas"]["WalletAddress"];
         };
         WalletStepStatus: "needs_signature" | "working" | "done" | "failed";
+        WalletTempoApprovals: components["schemas"]["WalletTempoTransaction"][];
+        WalletTempoTransaction: {
+            chainId: "0x1079";
+            data: string;
+            step: "set_fee_token" | "approve_permit2";
+            to: string;
+            value: "0x0";
+        };
         WalletTradePlan: {
             audience: string;
             authorizationBindingDigest?: string;
@@ -3839,6 +4326,7 @@ export type components = {
             planHash: string;
             requests: components["schemas"]["WalletTradePlanRequest"][];
             revision: string;
+            secondFunding?: components["schemas"]["WalletTradePlanFunding"];
             status: "needs_signatures" | "ready_to_execute" | "funding_pending" | "trade_pending" | "reconciling" | "completed" | "expired" | "failed" | "funded_trade_failed" | "funded_trade_expired";
             submission: components["schemas"]["WalletTradePlanSubmission"];
             tradeBudget: components["schemas"]["WalletTradePlanBudget"];
@@ -3866,12 +4354,17 @@ export type components = {
             partnerFee?: components["schemas"]["WalletPartnerFeeTerms"];
         };
         WalletTradePlanExecution: {
+            avgPrice?: string;
             committed: boolean;
             confirmedArrivalRaw?: string;
+            filledNotional?: string;
+            filledSize?: string;
             fundingStatus: "not_required" | "not_started" | "pending" | "awaiting_client" | "unknown" | "confirmed";
             movementId?: string;
             orderId?: string;
             phase: "collecting" | "funding" | "trade" | "finished";
+            secondArrivalRaw?: string;
+            secondMovementId?: string;
             tradeStatus: "not_started" | "pending" | "unknown" | "accepted" | "failed" | "expired";
             venueOrderId?: string;
             venueOrderStatus?: string;
@@ -3947,7 +4440,7 @@ export type components = {
             externalSubmission?: components["schemas"]["WalletTradePlanExternalSubmission"];
             id: string;
             kind: "signature" | "transaction";
-            purpose: "plan" | "trade" | "funding";
+            purpose: "plan" | "trade" | "funding" | "second_funding";
             request: components["schemas"]["WalletEip1193Request"];
             requestHash: string;
             signer: string;
@@ -3997,6 +4490,7 @@ export type components = {
             asOf?: string;
             available?: false;
             balance?: string | null;
+            balanceUnavailable?: true;
             currency?: string;
             error?: string;
             next?: "setup" | "wait" | "fund" | "blocked" | null;
@@ -4144,6 +4638,7 @@ export type components = {
         };
         WalletRateLimited: {
             headers: {
+                "Retry-After"?: number;
                 [name: string]: unknown;
             };
             content: {
@@ -4322,6 +4817,14 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4331,6 +4834,14 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4378,6 +4889,14 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4395,6 +4914,14 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4442,6 +4969,14 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4451,6 +4986,14 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4494,6 +5037,14 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4503,6 +5054,14 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4550,6 +5109,14 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4559,6 +5126,14 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4606,6 +5181,14 @@ export interface operations {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
             };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4615,6 +5198,14 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            504: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7648,14 +8239,21 @@ export interface operations {
     getRouteQuote: {
         parameters: {
             query: {
+                action?: "buy" | "sell";
                 collateral?: "skip" | "check" | "fund";
+                expiration_minutes?: number;
                 market_id: string;
                 max_bridge_fee_usdc?: string;
+                max_effective_price?: string;
                 max_funding_wait_ms?: number;
+                post_only?: boolean;
+                price?: string;
                 provider: string;
                 quantity: string;
                 side: "yes" | "no";
                 slippage_cents?: number;
+                ticket?: "1" | "true";
+                time_in_force?: "GTC" | "GTD" | "FAK" | "IOC";
             };
             header?: never;
             path?: never;
@@ -7687,6 +8285,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: "ROUTE_TICKET_UNAVAILABLE";
+                        errorCode: "ROUTE_TICKET_UNAVAILABLE";
+                        message: string;
+                    };
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             503: {
                 headers: {
@@ -7733,6 +8349,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["OrderErrorResponse"];
                 };
+            };
+        };
+    };
+    cancelRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        route_order_id: string;
+                        status: "cancelling" | "cancelled" | "filled" | "partial" | "failed";
+                    };
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -8766,6 +9424,34 @@ export interface operations {
             503: components["responses"]["PerpUnavailable"];
         };
     };
+    quotePerpRoutePreview: {
+        parameters: {
+            query: {
+                asset: string;
+                base_quantity: string;
+                side: "buy" | "sell";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["ExecUnauthorized"];
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getPositionsExposure: {
         parameters: {
             query?: never;
@@ -8793,6 +9479,348 @@ export interface operations {
                 };
             };
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+        };
+    };
+    listCollateralMoves: {
+        parameters: {
+            query?: {
+                user?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollateralMoveStatus"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+        };
+    };
+    createCollateralMove: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollateralMoveRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollateralMoveOpened"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+        };
+    };
+    getCollateralMove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                intent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollateralMoveStatus"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+        };
+    };
+    quoteCollateralMove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollateralQuoteRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollateralQuoteResponse"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+        };
+    };
+    authorizeCollateralQuote: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                quote_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollateralQuoteSignatures"] | null;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": Record<string, never>;
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+        };
+    };
+    listCollateralRails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CollateralRail"][];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderErrorResponse"];
+                };
+            };
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9168,7 +10196,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WalletApiError"];
+                    "application/json": components["schemas"]["WalletFeeSettlementRequiredError"] | components["schemas"]["WalletApiError"];
                 };
             };
             413: components["responses"]["WalletPayloadTooLarge"];
@@ -9381,7 +10409,14 @@ export interface operations {
                 };
             };
             401: components["responses"]["WalletSignInUnauthorized"];
-            403: components["responses"]["WalletScopeForbidden"];
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletApiError"];
+                };
+            };
             404: components["responses"]["WalletNotFound"];
             409: {
                 headers: {
@@ -9396,6 +10431,14 @@ export interface operations {
             422: components["responses"]["WalletUnprocessable"];
             429: components["responses"]["WalletRateLimited"];
             500: components["responses"]["WalletInternalError"];
+            501: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletApiError"];
+                };
+            };
             503: components["responses"]["WalletFeesUnavailable"];
         };
     };
@@ -9431,6 +10474,14 @@ export interface operations {
             401: components["responses"]["WalletSignInUnauthorized"];
             403: components["responses"]["WalletScopeForbidden"];
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletApiError"];
+                };
+            };
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9528,6 +10579,394 @@ export interface operations {
                 };
             };
             503: components["responses"]["WalletFeesUnavailable"];
+        };
+    };
+    listWalletGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletGrantList"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createWalletGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    challengeId: string;
+                    signature: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletGrant"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    revokeWalletGrant: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reduceWalletGrant: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-CSRF-Token": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expiresAt: string | null;
+                    scopes: components["schemas"]["WalletGrantScopes"];
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletGrant"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    challengeWalletGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expiresAt: string | null;
+                    scopes: components["schemas"]["WalletGrantScopes"];
+                    wallet: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        challengeId: string;
+                        signBy: string;
+                        typedData: {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    manageWalletGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expiresAt?: string | null;
+                    grantId?: string;
+                    issuedAt: number;
+                    operation: "list" | "reduce" | "revoke";
+                    scopes?: components["schemas"]["WalletGrantScopes"];
+                    signature: string;
+                    wallet: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletGrantList"] | components["schemas"]["WalletGrant"];
+                };
+            };
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     prepareOnchainIntent: {
@@ -10075,15 +11514,19 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    expiresAt?: number;
                     funding: components["schemas"]["WalletRoutedFundingInput"];
+                    limitPrice?: string;
                     market: string;
-                    maxPrice: string;
+                    maxPrice?: string;
                     outcome: string;
+                    postOnly?: boolean;
                     size: string;
                     slippageCents?: number;
+                    timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
                     tradeSubmitBefore: string;
                     wallet: string;
-                };
+                } | unknown | unknown;
             };
         };
         responses: {
@@ -10100,7 +11543,41 @@ export interface operations {
                             plan?: components["schemas"]["WalletTradePlan"];
                             status?: "waiting_for_prior_funding" | "expired" | "prepare_error";
                         }[];
-                        route: Record<string, never>;
+                        route: {
+                            feeBillingMode?: "sor_active" | "sor_shadow";
+                            feeBillingScope?: "route_parent" | "per_leg";
+                            legs?: ({
+                                delivered?: string;
+                                destinationHold?: string;
+                                effectiveLimit?: string;
+                                estCost?: string;
+                                estFee?: string;
+                                expiresAt?: number | null;
+                                expiryPolicy?: "session_bounded";
+                                feeBillingScope?: "route_parent" | "per_leg";
+                                market?: string;
+                                outcome?: string;
+                                postOnly?: boolean;
+                                price?: string;
+                                role?: "taker" | "maker";
+                                routeOrderId?: string;
+                                size?: string;
+                                timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
+                                venue?: string;
+                            } & {
+                                [key: string]: unknown;
+                            })[];
+                            limitPrice?: string;
+                            routeOrderId?: string;
+                            side?: "buy" | "sell";
+                            signatureCount?: number;
+                            sorFeeEstimate?: components["schemas"]["SorFeeEstimate"] | null;
+                            sweepQuantity?: string;
+                            unallocated?: string;
+                            unplaced?: string | null;
+                        } & {
+                            [key: string]: unknown;
+                        };
                         routeId: string;
                     };
                 };
@@ -10115,7 +11592,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["WalletFeeSettlementRequiredError"] | components["schemas"]["WalletApiError"];
+                };
             };
             422: {
                 headers: {
@@ -10128,6 +11607,7 @@ export interface operations {
     getWalletStatus: {
         parameters: {
             query?: {
+                include?: "tempo";
                 venue?: components["parameters"]["WalletVenueQuery"];
             };
             header: {
@@ -10294,6 +11774,97 @@ export interface operations {
             500: components["responses"]["WalletInternalError"];
         };
     };
+    quoteWalletMove: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Kairos-Wallet-Api": components["parameters"]["WalletApiVersion"];
+            };
+            path: {
+                address: components["parameters"]["WalletAddressPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    amount: string;
+                    deliverExactly?: boolean;
+                    from: {
+                        asset: string;
+                        venue: string;
+                    };
+                    maxAmount?: string;
+                    maxGasCostRaw?: string;
+                    slippageBps?: number;
+                    to: {
+                        asset: string;
+                        venue: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        amountIn: string;
+                        asOf: string;
+                        estimatedReceived: string;
+                        etaSeconds: number;
+                        expiresAtMs: number;
+                        feeUsd: string;
+                        floorUsd: string;
+                        from: Record<string, never>;
+                        gasless: boolean;
+                        hops?: 2;
+                        maxOriginGasRaw?: string | null;
+                        minimumReceived: string;
+                        originGasUsd?: string | null;
+                        perpWithdrawAmount?: string;
+                        quoteId: string;
+                        rail: string;
+                        submissionOwner: "kairos" | "client";
+                        to: Record<string, never>;
+                        wallet: string;
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listWalletOrders: {
         parameters: {
             query?: {
@@ -10341,6 +11912,7 @@ export interface operations {
         parameters: {
             query: {
                 clientOrderId: string;
+                includeFills?: boolean;
                 venue: components["schemas"]["WalletVenue"];
             };
             header: {
@@ -10359,6 +11931,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        fills?: {
+                            executedAt: string;
+                            fillId: string;
+                            price: string;
+                            size: string;
+                        }[];
                         order: (components["schemas"]["WalletOrder"] & {
                             terminalFillVerification?: components["schemas"]["TerminalFillVerification"];
                         }) | null;
@@ -10377,6 +11955,14 @@ export interface operations {
             401: components["responses"]["WalletSignInUnauthorized"];
             403: components["responses"]["WalletTenantForbidden"];
             404: components["responses"]["WalletNotFound"];
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletApiError"];
+                };
+            };
             429: components["responses"]["WalletRateLimited"];
             500: components["responses"]["WalletInternalError"];
             502: components["responses"]["WalletVenueUnavailable"];
@@ -10391,12 +11977,83 @@ export interface operations {
             };
         };
     };
+    getWalletOrderRecoverySnapshot: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                from?: string;
+                until?: string;
+            };
+            header?: never;
+            path: {
+                address: components["parameters"]["WalletAddressPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        expiresAt: string;
+                        from: string;
+                        nextCursor: string | null;
+                        records: {
+                            clientOrderId: string | null;
+                            executedAt?: string;
+                            filledSize?: string;
+                            fillId?: string;
+                            kind: "order" | "fill";
+                            marketId: string;
+                            orderId: string | null;
+                            price?: string;
+                            side: string;
+                            size: string;
+                            status?: string;
+                            updatedAt?: string;
+                        }[];
+                        snapshotId: string;
+                        until: string;
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["WalletSignInUnauthorized"];
+            403: components["responses"]["WalletTenantForbidden"];
+            404: components["responses"]["WalletNotFound"];
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: components["responses"]["WalletRateLimited"];
+            502: components["responses"]["WalletVenueUnavailable"];
+            503: components["responses"]["WalletServiceUnavailable"];
+        };
+    };
     listWalletPerpOrders: {
         parameters: {
             query?: {
                 clientOrderId?: string;
+                cursor?: string;
                 limit?: number;
                 open?: boolean;
+                openingOnly?: boolean;
                 venue?: components["schemas"]["WalletPerpVenue"];
             };
             header: {
@@ -10478,6 +12135,87 @@ export interface operations {
             429: components["responses"]["WalletRateLimited"];
             500: components["responses"]["WalletInternalError"];
             503: components["responses"]["WalletServiceUnavailable"];
+        };
+    };
+    startWalletPerpetualRoute: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                address: components["parameters"]["WalletAddressPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    asset: string;
+                    baseQuantity: string;
+                    clientOrderId: string;
+                    funding?: components["schemas"]["WalletPerpFundingBudget"];
+                    fundingPreview?: components["schemas"]["WalletPerpFundingBudget"];
+                    maxPricePerBase: string;
+                };
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": ({
+                        clientOrderId?: string;
+                        feeBillingMode?: "sor_active" | "sor_shadow";
+                        id: string;
+                        request?: components["schemas"]["WalletActionStep"];
+                        selectedVenue?: "hyperliquid_perps" | "polymarket_perps";
+                        sorFeeEstimate?: components["schemas"]["SorFeeEstimate"] | null;
+                        status: string;
+                    } & {
+                        [key: string]: unknown;
+                    }) | {
+                        clientOrderId: string;
+                        feeBillingMode?: "sor_active" | "sor_shadow";
+                        funding: {
+                            creditVerified?: boolean;
+                            prepared?: boolean;
+                        };
+                        id: string;
+                        selectedVenue: "hyperliquid_perps" | "polymarket_perps";
+                        sorFeeEstimate?: components["schemas"]["SorFeeEstimate"] | null;
+                        status: "funding_required" | "expired";
+                    } | {
+                        estimatedBestVenue: "hyperliquid_perps" | "polymarket_perps" | null;
+                        executable: false;
+                        feeBillingMode?: "sor_active" | "sor_shadow";
+                        quotes: {
+                            allInUsdPerBase?: string;
+                            forecast?: Record<string, never>;
+                            topUp?: Record<string, never> | null;
+                        }[];
+                        sorFeeEstimate?: components["schemas"]["SorFeeEstimate"] | null;
+                    };
+                };
+            };
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     getWalletPerpTransfer: {
@@ -10590,13 +12328,22 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
+                    expiresAt?: number;
                     funding?: components["schemas"]["WalletRoutedFundingInput"];
+                    limitPrice?: string;
                     market: string;
                     maxPrice?: string;
                     outcome: string;
+                    postOnly?: boolean;
+                    side?: "buy" | "sell";
                     size: string;
                     slippageCents?: number;
-                    timeInForce?: "FAK" | "IOC";
+                    timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
+                } | {
+                    asset: string;
+                    baseQuantity: string;
+                    product: "perpetual";
+                    side: "buy" | "sell";
                 };
             };
         };
@@ -10608,9 +12355,12 @@ export interface operations {
                 content: {
                     "application/json": {
                         blendedEffective: string | null;
+                        feeBillingMode?: "sor_active" | "sor_shadow";
+                        feeBillingScope?: "route_parent" | "per_leg";
                         funding?: {
                             bridges?: {
                                 destinationVenue?: string;
+                                guaranteedArrival?: string;
                                 maxOriginGasRaw?: string;
                                 originGasUsd?: string;
                                 provider?: string;
@@ -10624,24 +12374,72 @@ export interface operations {
                             maxOriginGasRaw?: string;
                             walletGasIncluded?: boolean;
                         };
+                        isFullClose?: boolean;
                         legs: {
                             delivered?: string;
+                            destinationHold?: string;
                             effectiveLimit?: string;
                             estCost?: string;
                             estFee?: string;
+                            estGrossProceeds?: string;
+                            estNetProceeds?: string;
+                            expiresAt?: number | null;
+                            expiryPolicy?: "session_bounded";
+                            feeBillingScope?: "route_parent" | "per_leg";
                             market?: string;
                             outcome?: string;
+                            postOnly?: boolean;
                             price?: string;
+                            role?: "taker" | "maker";
+                            routeOrderId?: string;
                             size?: string;
+                            timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
                             venue?: string;
                         }[];
+                        limitPrice?: string;
                         linkId?: string;
                         linkTitle?: string;
                         notes: string[];
                         planned: string;
                         requested: string;
+                        routeOrderId?: string;
+                        side: "buy" | "sell";
+                        signatureCount?: number;
+                        sorFeeEstimate?: components["schemas"]["SorFeeEstimate"] | null;
                         stop: string;
+                        sweepQuantity?: string;
+                        unallocated?: string;
                         unfilled: string;
+                    } | {
+                        product: "perpetual";
+                        quote: {
+                            asset: string;
+                            base_quantity: string;
+                            best_venue: string | null;
+                            best_venue_with_fees?: string | null;
+                            book_read_gap_ms?: number | null;
+                            book_time_gap_ms?: number | null;
+                            comparison_asset: "USD";
+                            excluded: unknown[][];
+                            fee_basis?: "reference_tier_venue_taker_fee";
+                            pricing: "indicative_before_fees";
+                            quotes: {
+                                book_age_ms: number;
+                                book_time: string;
+                                conversion_time: string;
+                                gross_usd: string;
+                                native_instrument: string;
+                                net_notional_usd?: string | null;
+                                quote_asset: string;
+                                taker_fee_usd?: string | null;
+                                usd_per_quote_unit: string;
+                                venue: string;
+                                vwap_usd: string;
+                                worst_price_usd: string;
+                            }[];
+                            side: "buy" | "sell";
+                            sor_fee_estimate?: components["schemas"]["SorFeeEstimate"] | null;
+                        };
                     };
                 };
             };
@@ -10676,6 +12474,99 @@ export interface operations {
                 content?: never;
             };
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    previewUnsignedTrade: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Kairos-Gas"?: components["parameters"]["WalletGasPayer"];
+                "X-Kairos-Wallet-Api": components["parameters"]["WalletApiVersion"];
+            };
+            path: {
+                address: components["parameters"]["WalletAddressPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    expiresAt?: number;
+                    funding?: components["schemas"]["WalletRoutedFundingInput"];
+                    limitPrice?: string;
+                    market: string;
+                    maxPrice?: string;
+                    outcome: string;
+                    postOnly?: boolean;
+                    size: string;
+                    slippageCents?: number;
+                    timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
+                } | unknown | unknown;
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        asOf: string;
+                        orders: {
+                            expiresAt?: number | null;
+                            market: string;
+                            outcome: string;
+                            postOnly?: boolean;
+                            price: string;
+                            side: "buy";
+                            size: string;
+                            timeInForce: "FAK" | "IOC" | "GTC" | "GTD";
+                            venue: string;
+                        }[];
+                        previewOnly: true;
+                        route: {
+                            [key: string]: unknown;
+                        };
+                        wallet: string;
+                    };
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            421: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

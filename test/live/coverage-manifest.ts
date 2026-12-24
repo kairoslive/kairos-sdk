@@ -99,6 +99,7 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   "data.discoverExpiring": { mode: "live-read", sdkMethod: "data.discoverExpiring" },
   "data.discoverSubcategories": { mode: "live-read", sdkMethod: "data.discoverSubcategories" },
   "data.sportsComboMarkets": { mode: "live-read", sdkMethod: "data.sportsComboMarkets" },
+  "data.sportsResources": { mode: "live-read", sdkMethod: "data.sportsResources" },
   "data.discoverSearchIndex": { mode: "live-read", sdkMethod: "data.discoverSearchIndex" },
   // TraderClient
   "traders.positions": { mode: "live-read", sdkMethod: "traders.positions" },
@@ -117,6 +118,11 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     unitTest: REST_UNIT,
   },
   "execution.routes": { mode: "live-read", sdkMethod: "execution.routes" },
+  "execution.routeCancel": {
+    mode: "unit-only",
+    reason: "Cancels a live routed order",
+    unitTest: "ExecutionClient routeCancel cancels a resting route and rejects empty ids or server errors",
+  },
   "execution.routeLink": {
     mode: "unit-only",
     reason: "Mutates market links",
@@ -147,6 +153,24 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     mode: "unit-only",
     reason: "Redeems a resolved combo",
     unitTest: REST_UNIT,
+  },
+  // CollateralClient
+  "execution.collateral.rails": { mode: "live-read", sdkMethod: "execution.collateral.rails" },
+  "execution.collateral.quote": {
+    mode: "unit-only",
+    reason: "Prices a collateral move between user ledgers",
+    unitTest: "CollateralClient quotes moves with default deliver_exactly and surfaces unavailable reasons",
+  },
+  "execution.collateral.open": {
+    mode: "unit-only",
+    reason: "Moves real funds between user ledgers",
+    unitTest: "CollateralClient opens moves with required Idempotency-Key and supports safe replay after unknown outcomes",
+  },
+  "execution.collateral.list": { mode: "live-read", sdkMethod: "execution.collateral.list" },
+  "execution.collateral.get": {
+    mode: "unit-only",
+    reason: "Requires an existing collateral move intent_id",
+    unitTest: "CollateralClient reads move status by intent id and rejects empty ids",
   },
   // WalletClient (/v3)
   "wallet.status": { mode: "live-read", sdkMethod: "wallet.status" },
@@ -206,6 +230,82 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     reason: "Cross-chain bridge quote; verified via unit contract",
     unitTest: "WalletClient v3 perp/withdrawal/bridge endpoints hit expected paths with SIWE auth in partner mode",
   },
+  "wallet.routeQuote": {
+    mode: "unit-only",
+    reason: "Needs a linked market the wallet can trade",
+    unitTest: "routeQuote: prices a route or a perpetual under the wallet's login, API key included",
+  },
+  "wallet.tradePreview": {
+    mode: "unit-only",
+    reason: "Needs a wallet's trade:prepare grant",
+    unitTest: "useGrant: covered reads carry the grant beside the API key, with no login and no wallet; the rest are unchanged",
+  },
+  "wallet.useGrant": {
+    mode: "unit-only",
+    reason: "Local grant setter; needs a wallet's grant",
+    unitTest: "useGrant: covered reads carry the grant beside the API key, with no login and no wallet; the rest are unchanged",
+  },
+  "wallet.orderRecovery": {
+    mode: "unit-only",
+    reason: "A new snapshot replaces the wallet's current one",
+    unitTest: "orderRecovery: follows the cursor alone through one snapshot, and starts afresh once when it expires",
+  },
+  "wallet.orderRecoveryPage": {
+    mode: "unit-only",
+    reason: "A new snapshot replaces the wallet's current one",
+    unitTest: "orderRecovery: follows the cursor alone through one snapshot, and starts afresh once when it expires",
+  },
+  "wallet.quoteMove": {
+    mode: "unit-only",
+    reason: "Prices a funds movement",
+    unitTest: "quoteMove: prices under the wallet's login and keeps what was asked for with the quote",
+  },
+  "wallet.move": {
+    mode: "unit-only",
+    reason: "Moves funds",
+    unitTest: "move: each route's own requests are signed or sent, in order, and the outcome names what it ran as",
+  },
+  "wallet.approveTempo": {
+    mode: "unit-only",
+    reason: "Sends on-chain approvals",
+    unitTest: "approveTempo: sends each approval on Tempo once the one before it is mined",
+  },
+  // GrantsClient
+  "wallet.grants.challenge": {
+    mode: "unit-only",
+    reason: "Opens a consent request for a wallet",
+    unitTest: "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  },
+  "wallet.grants.sign": {
+    mode: "unit-only",
+    reason: "Signs a consent",
+    unitTest: "grants.sign: refuses a challenge that differs from what was asked, before the wallet is prompted",
+  },
+  "wallet.grants.create": {
+    mode: "unit-only",
+    reason: "Creates a lasting grant",
+    unitTest: "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  },
+  "wallet.grants.request": {
+    mode: "unit-only",
+    reason: "Creates a lasting grant",
+    unitTest: "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  },
+  "wallet.grants.list": {
+    mode: "unit-only",
+    reason: "Signs an owner request",
+    unitTest: "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  },
+  "wallet.grants.reduce": {
+    mode: "unit-only",
+    reason: "Narrows a grant",
+    unitTest: "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  },
+  "wallet.grants.revoke": {
+    mode: "unit-only",
+    reason: "Ends a grant",
+    unitTest: "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  },
   "wallet.startAction": { mode: "live-write", sdkMethod: "wallet.startAction" },
   "wallet.getAction": { mode: "live-write", sdkMethod: "wallet.getAction" },
   "wallet.answerAction": { mode: "live-write", sdkMethod: "wallet.answerAction" },
@@ -216,6 +316,21 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
     mode: "unit-only",
     reason: "Settles owed fees on-chain",
     unitTest: "fees.settle on Polymarket: signs the batch on Polygon, answers with the signature, reads until confirmed",
+  },
+  "wallet.fees.settleAll": {
+    mode: "unit-only",
+    reason: "Settles owed fees on-chain",
+    unitTest: "fees.settleAll: pays the USD total on the open settlement's rail, else the first one that can be checked",
+  },
+  "wallet.tradePlans.prepareRouted": {
+    mode: "unit-only",
+    reason: "Prepares a routed, bridged buy",
+    unitTest: "tradePlans.prepareRouted: sends the approved balances and limits under the wallet's login, an API key included",
+  },
+  "wallet.tradePlans.runPrepared": {
+    mode: "unit-only",
+    reason: "Bridges funds and places an order",
+    unitTest: "tradePlans.runPrepared: a plan funded from two approved sources signs both bridges, then executes",
   },
   "wallet.tradePlans.prepare": {
     mode: "unit-only",
@@ -230,6 +345,7 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   // PerpsClient
   "perps.markets.venues": { mode: "live-read", sdkMethod: "perps.markets.venues" },
   "perps.markets.instruments": { mode: "live-read", sdkMethod: "perps.markets.instruments" },
+  "perps.markets.instrumentMatches": { mode: "live-read", sdkMethod: "perps.markets.instrumentMatches" },
   "perps.markets.snapshot": { mode: "live-read", sdkMethod: "perps.markets.snapshot" },
   "perps.markets.currentFunding": { mode: "live-read", sdkMethod: "perps.markets.currentFunding" },
   "perps.markets.trades": { mode: "live-read", sdkMethod: "perps.markets.trades" },
@@ -247,6 +363,7 @@ export const SDK_PUBLIC_METHODS: Record<string, CoverageEntry> = {
   "perps.orderHistory": { mode: "live-read", sdkMethod: "perps.orderHistory" },
   "perps.fundingPayments": { mode: "live-read", sdkMethod: "perps.fundingPayments" },
   "perps.kalshiAccounts": { mode: "live-read", sdkMethod: "perps.kalshiAccounts" },
+  "perps.routeQuote": { mode: "live-read", sdkMethod: "perps.routeQuote" },
   "perps.instrumentRules": { mode: "live-read", sdkMethod: "perps.instrumentRules" },
   "perps.leverage": { mode: "live-read", sdkMethod: "perps.leverage" },
   "perps.placeOrder": { mode: "live-write", sdkMethod: "perps.placeOrder" },
@@ -323,7 +440,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "market-data:GET /v1/trades/metrics": { mode: "live-read", sdkMethod: "markets.tradeMetrics" },
   "market-data:GET /v1/trades/tape": { mode: "live-read", sdkMethod: "markets.tradeTape" },
 
-  // ---- data (75) ----
+  // ---- data (72) ----
   "data:GET /api/markets/discover/v2": { mode: "live-read", sdkMethod: "data.discover" },
   "data:GET /api/markets/discover/v2/breaking": { mode: "live-read", sdkMethod: "data.discoverPulse" },
   "data:GET /api/markets/discover/v2/calendar": unitOp("Typed via sdk.data.request(); no dedicated helper"),
@@ -353,6 +470,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /markets/metadata": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:POST /markets/metadata/batch": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /markets/outcomes": unitOp("Typed via sdk.data.request(); no dedicated helper"),
+  "data:GET /perpetuals/instrument-matches": { mode: "live-read", sdkMethod: "perps.markets.instrumentMatches" },
   "data:GET /perpetuals/instruments": { mode: "live-read", sdkMethod: "perps.markets.instruments" },
   "data:GET /perpetuals/venues": { mode: "live-read", sdkMethod: "perps.markets.venues" },
   "data:GET /pnl/{user_id}": unitOp("Typed via sdk.data.request(); requires user_id"),
@@ -381,6 +499,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /sports/live-events": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /sports/metadata": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /sports/poly-kalshi-pairings": unitOp("Typed via sdk.data.request(); no dedicated helper"),
+  "data:GET /sports/resources": { mode: "live-read", sdkMethod: "data.sportsResources" },
   "data:GET /sports/tournament-bracket": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /sports/upcoming-events": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /top-holders": unitOp("Typed via sdk.data.request(); no dedicated helper"),
@@ -393,13 +512,9 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /trader-stats/trades/{wallet_address}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /trades/history": unitOp("Legacy Data API trades; Market Data /v1/trades is primary"),
   "data:GET /trades/metrics": unitOp("Legacy Data API trade metrics; Market Data /v1/trades/metrics is primary"),
-  "data:GET /txodds/fixtures": unitOp("Typed via sdk.data.request(); no dedicated helper"),
-  "data:GET /txodds/fixtures/{fixture_id}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
-  "data:GET /txodds/fixtures/{fixture_id}/timeseries": unitOp("Typed via sdk.data.request(); no dedicated helper"),
-  "data:GET /txodds/fixtures/{fixture_id}/timing": unitOp("Typed via sdk.data.request(); no dedicated helper"),
   "data:GET /wallet-tokens/{provider}/{wallet}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
 
-  // ---- execution (123) ----
+  // ---- execution (142) ----
   "execution:GET /account/scopes": unitOp("Typed via sdk.execution.request(); account scope introspection"),
   "execution:POST /combo/cash-out": unitOp("Cashes out an open combo position"),
   "execution:POST /combo/cash-out-quote": unitOp("Requires an open combo position"),
@@ -457,6 +572,10 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "execution:GET /orders/route-fees": { mode: "live-read", sdkMethod: "execution.routeFees" },
   "execution:GET /orders/route-quote": { mode: "live-read", sdkMethod: "execution.routeQuote" },
   "execution:GET /orders/routes": { mode: "live-read", sdkMethod: "execution.routes" },
+  "execution:POST /orders/routes/{id}/cancel": unitOp(
+    "Cancels a live routed order",
+    "ExecutionClient routeCancel cancels a resting route and rejects empty ids or server errors",
+  ),
   "execution:GET /perps/account": { mode: "live-read", sdkMethod: "perps.account" },
   "execution:GET /perps/fills": { mode: "live-read", sdkMethod: "perps.fills" },
   "execution:GET /perps/history/fills": { mode: "live-read", sdkMethod: "perps.fillHistory" },
@@ -497,7 +616,26 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "Triggers venue-side reconciliation write",
     "cancelOrder, cancelAll and reconcile send venue and account",
   ),
+  "execution:GET /perps/route-quote": { mode: "live-read", sdkMethod: "perps.routeQuote" },
   "execution:GET /positions/exposure": unitOp("Typed via sdk.execution.request(); account exposure"),
+  "execution:GET /v1/collateral/moves": { mode: "live-read", sdkMethod: "execution.collateral.list" },
+  "execution:POST /v1/collateral/moves": unitOp(
+    "Moves real funds between user ledgers",
+    "CollateralClient opens moves with required Idempotency-Key and supports safe replay after unknown outcomes",
+  ),
+  "execution:GET /v1/collateral/moves/{intent_id}": unitOp(
+    "Requires an existing collateral move intent_id",
+    "CollateralClient reads move status by intent id and rejects empty ids",
+  ),
+  "execution:POST /v1/collateral/quote": unitOp(
+    "Prices a collateral move between user ledgers",
+    "CollateralClient quotes moves with default deliver_exactly and surfaces unavailable reasons",
+  ),
+  "execution:POST /v1/collateral/quotes/{quote_id}/authorization": unitOp(
+    "Requires an interactive first-party session; no API-key SDK helper",
+    "CollateralClient exposes no quote authorization helper for first-party session routes",
+  ),
+  "execution:GET /v1/collateral/rails": { mode: "live-read", sdkMethod: "execution.collateral.rails" },
   "execution:POST /v1/synthetics": unitOp("Creates a synthetic market subscription"),
   "execution:GET /v1/synthetics/{synthetic_id}": unitOp("Requires an existing synthetic_id"),
   "execution:DELETE /v1/synthetics/subscriptions/{subscription_id}": unitOp("Deletes a synthetic subscription"),
@@ -518,6 +656,21 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "Submits a fee settlement signature",
     "fees.settle on Polymarket: signs the batch on Polygon, answers with the signature, reads until confirmed",
   ),
+  "execution:POST /v3/grants/challenge": unitOp(
+    "Opens a consent request for a wallet",
+    "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  ),
+  "execution:POST /v3/grants": unitOp(
+    "Creates a lasting grant",
+    "grants.request: asks with the API key, has the wallet sign exactly that grant, and confirms it",
+  ),
+  "execution:POST /v3/grants/manage": unitOp(
+    "Lists, narrows or revokes grants with the owner's signature",
+    "grants.list, reduce and revoke: the wallet's signature is the only credential sent",
+  ),
+  "execution:GET /v3/grants": unitOp("First-party Kairos session only; wallets use wallet.grants.list"),
+  "execution:PATCH /v3/grants/{id}": unitOp("First-party Kairos session only; wallets use wallet.grants.reduce"),
+  "execution:DELETE /v3/grants/{id}": unitOp("First-party Kairos session only; wallets use wallet.grants.revoke"),
   "execution:POST /v3/onchain-intents": unitOp(
     "Prepares an on-chain split/merge/redeem intent",
     "onchain.split: lowercase addresses, deposit wallet from status, Idempotency-Key, both signatures, Kairos submits, waits for confirmed",
@@ -555,8 +708,8 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "tradePlans.run: a Hyperliquid plan signs the Kairos order authorization for exactly this order",
   ),
   "execution:POST /v3/trade-plans/routed": unitOp(
-    "Prepares a routed trade plan",
-    "tradePlans.run: a Hyperliquid plan signs the Kairos order authorization for exactly this order",
+    "Prepares a routed, bridged buy",
+    "tradePlans.prepareRouted: sends the approved balances and limits under the wallet's login, an API key included",
   ),
   "execution:GET /v3/wallets/{address}": { mode: "live-read", sdkMethod: "wallet.status" },
   "execution:POST /v3/wallets/{address}/bridge-quote": unitOp(
@@ -569,6 +722,19 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
     "Client-order-id lookup; typed via execution.ts",
     "reads: status, open orders with query, positions, cancelAll payload",
   ),
+  "execution:GET /v3/wallets/{address}/orders/recovery": unitOp(
+    "A new snapshot replaces the wallet's current one",
+    "orderRecovery: follows the cursor alone through one snapshot, and starts afresh once when it expires",
+  ),
+  "execution:POST /v3/wallets/{address}/moves/quote": unitOp(
+    "Prices a funds movement",
+    "quoteMove: prices under the wallet's login and keeps what was asked for with the quote",
+  ),
+  "execution:POST /v3/wallets/{address}/perp-routes": unitOp("Staging pilot; no helper until production serves it"),
+  "execution:POST /v3/wallets/{address}/trade-preview": unitOp(
+    "Needs a wallet's trade:prepare grant",
+    "useGrant: covered reads carry the grant beside the API key, with no login and no wallet; the rest are unchanged",
+  ),
   "execution:GET /v3/wallets/{address}/perp-orders": { mode: "live-write", sdkMethod: "wallet.perpOrders" },
   "execution:GET /v3/wallets/{address}/perp-portfolio": { mode: "live-write", sdkMethod: "wallet.perpPortfolio" },
   "execution:GET /v3/wallets/{address}/perp-transfers/{id}": unitOp(
@@ -577,8 +743,8 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   ),
   "execution:GET /v3/wallets/{address}/positions": { mode: "live-write", sdkMethod: "wallet.positions" },
   "execution:POST /v3/wallets/{address}/route-quote": unitOp(
-    "Typed via execution.ts; routed order preview covered by wallet unit tests",
-    "a prepared route can be reviewed without signing and resumed without starting a different action",
+    "Needs a linked market the wallet can trade",
+    "routeQuote: prices a route or a perpetual under the wallet's login, API key included",
   ),
   "execution:GET /v3/wallets/{address}/withdrawals/{id}": unitOp(
     "Requires an existing withdrawal id",

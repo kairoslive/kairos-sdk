@@ -24,7 +24,7 @@ export interface KairosOptions {
   execution?: Omit<ExecutionOptions, "fetch">;
   /** Wallet API: your Kairos base URL, partner id (or API key, server-side) and the wallet's EIP-1193 provider. */
   wallet?: Omit<WalletClientOptions, "fetch">;
-  /** Perps: API key and hosts. Defaults to the staging hosts (see `PERPS_HOSTS`); pass `environment: "production"` for prod. */
+  /** Perps: API key and hosts. Defaults to production (see `PERPS_HOSTS`). */
   perps?: Omit<PerpsOptions, "fetch">;
   fetch?: FetchLike;
 }
@@ -36,7 +36,7 @@ export interface Kairos {
   stream(options?: MarketStreamOptions): MarketStream;
   /** Public trader stats: positions with realized P&L, open and closed. */
   traders: TraderClient;
-  /** Present when `wallet` options were passed. Also `wallet.fees`, `wallet.tradePlans` and `wallet.onchain` (preview). */
+  /** Present when `wallet` options were passed. Also `wallet.fees`, `wallet.tradePlans`, `wallet.onchain` and `wallet.grants`. */
   wallet: WalletClient;
   /** Hyperliquid perps, Polymarket Perps and Kalshi Margin. `perps.markets` is public; the rest needs `perps.auth`. */
   perps: PerpsClient;
@@ -65,7 +65,7 @@ export function createKairos(opts: KairosOptions = {}): Kairos {
   };
 }
 
-export { Http, KairosError, FeeSettlementRequiredError, type FetchLike, type HttpOptions, type Query, type RequestOptions } from "./http.ts";
+export { Http, KairosError, FeeSettlementRequiredError, TempoApprovalRequiredError, type FetchLike, type HttpOptions, type Query, type RequestOptions } from "./http.ts";
 
 export { CHAINS, SafetyCheckError, WaitTimeoutError, type CallOptions } from "./common.ts";
 
@@ -106,6 +106,7 @@ export {
   type StepType,
   type TimeInForce,
   type WalletClientOptions,
+  type KalshiSignRequest,
   type WalletOrder,
   type WalletPosition,
   type WalletPositions,
@@ -114,14 +115,30 @@ export {
   type Venue,
   type VenueSetup,
   type VenueStatus,
+  type OrderRecovery,
+  type OrderRecoveryPage,
+  type OrderRecoveryRecord,
+  type PerpPriceQuote,
+  type RouteQuote,
+  type RouteQuoteInput,
+  type TradePreview,
+  type TradePreviewInput,
   type MarketRef,
   type Eip1193Request,
   marketRef,
 } from "./wallets.ts";
 
+export type { ApproveDeposit, BridgeDeposit } from "./bridge-checks.ts";
+export { GrantsClient, type ExpectedGrant, type GrantChallenge, type GrantRequest, type GrantScope, type WalletGrant } from "./grants.ts";
+export type { MoveEndpoint, MoveOptions, MoveOutcome, MoveProgress, MoveQuote, MoveQuoteInput, MoveResult } from "./moves.ts";
+export type { FundingSource, TempoTransaction } from "./tempo.ts";
+
 export {
   FeesClient,
+  KAIROS_FEE_TREASURY,
   type FeeAnswer,
+  type FeeRail,
+  type FeeTarget,
   type FeeSettlement,
   type FeeSettlementStatus,
   type FeeSummary,
@@ -134,16 +151,22 @@ export {
 export {
   TradePlansClient,
   isTradePlanFinal,
+  type ApprovedTradePlan,
   type Collateral,
   type CtfDependency,
   type FeeShape,
   type FundingPlan,
   type PartnerFeeTerms,
+  type RoutedTradePlanInput,
+  type RoutedTradePlanLeg,
+  type RoutedTradePlans,
   type RunTradePlanOptions,
+  type SignTradePlanOptions,
   type TradeBudget,
   type TradePlan,
   type TradePlanAnswer,
   type TradePlanError,
+  type TradePlanErrorCode,
   type TradePlanExecution,
   type TradePlanFundingInput,
   type TradePlanInput,
@@ -252,6 +275,7 @@ export {
   type PerpHistoryPage,
   type PerpHistoryRange,
   type PerpInstrument,
+  type PerpInstrumentMatch,
   type PerpInstrumentRules,
   type PerpLeverage,
   type PerpLiquidation,
@@ -265,6 +289,11 @@ export {
   type PerpOrderStatus,
   type PerpPageQuery,
   type PerpPosition,
+  type PerpRouteQuote,
+  type PerpRouteQuoteExclusion,
+  type PerpRouteQuoteInput,
+  type PerpRouteQuoteLeg,
+  type PerpRouteQuoteQuery,
   type PerpSide,
   type PerpSnapshot,
   type PerpStateUpdate,
@@ -280,8 +309,45 @@ export {
   type PerpsOptions,
 } from "./perps.ts";
 
-export { DataClient, type DiscoverQuery } from "./data.ts";
-export { ExecutionClient, EXECUTION_URL, type ExecutionOptions, type RouteQuoteQuery, type RouteBuyInput, type RouteCloseInput, type RouteLinkInput } from "./execution.ts";
+export {
+  DataClient,
+  type DiscoverQuery,
+  type SportsResourceItem,
+  type SportsResourcesQuery,
+  type SportsResourcesResponse,
+} from "./data.ts";
+export {
+  ExecutionClient,
+  EXECUTION_URL,
+  type ExecutionOptions,
+  type RouteBuyInput,
+  type RouteBuyResult,
+  type RouteCancelResult,
+  type RouteCloseInput,
+  type RouteCloseResult,
+  type RouteLinkInput,
+  type RouteQuoteLeg,
+  type RouteQuoteQuery,
+  type RouteQuoteResult,
+  type RouteView,
+  type SorFeeEstimate,
+} from "./execution.ts";
+export {
+  CollateralClient,
+  isCollateralMoveFinal,
+  matchesCollateralIdempotencyKey,
+  newCollateralIdempotencyKey,
+  type CollateralLedgerRef,
+  type CollateralMoveInput,
+  type CollateralMoveOpenOptions,
+  type CollateralMoveOpened,
+  type CollateralMoveState,
+  type CollateralMoveStatus,
+  type CollateralMovesQuery,
+  type CollateralQuote,
+  type CollateralQuoteInput,
+  type CollateralRail,
+} from "./collateral.ts";
 export { RestClient, type RestAuth, type RestOptions, type DataPaths, type ExecutionPaths, type MarketDataPaths } from "./rest.ts";
 export {
   EventsClient, type EventsPage, type EventsQuery, type EventStatus, type MatchedEvent, type MatchedEventRef,

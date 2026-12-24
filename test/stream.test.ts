@@ -142,3 +142,149 @@ test("configures JWT subprotocols and server-only key headers", () => {
   ]);
   assert.throws(() => new MarketStream({ auth }), /factory that can set headers/);
 });
+
+function pbVarint(value: bigint): number[] {
+  const out: number[] = [];
+  let v = value;
+  while (v > 127n) {
+    out.push(Number(v & 127n) | 128);
+    v >>= 7n;
+  }
+  out.push(Number(v));
+  return out;
+}
+
+function pbTag(field: number, wire: number): number[] {
+  return pbVarint(BigInt((field << 3) | wire));
+}
+
+function pbString(field: number, value: string): number[] {
+  const bytes = [...new TextEncoder().encode(value)];
+  return [...pbTag(field, 2), ...pbVarint(BigInt(bytes.length)), ...bytes];
+}
+
+function pbMessage(field: number, payload: number[]): number[] {
+  return [...pbTag(field, 2), ...pbVarint(BigInt(payload.length)), ...payload];
+}
+
+test("decodes SportsResourceUpdate (0x26), expanded sports snapshot fields, and new sports topics", () => {
+  const resourcePayload = [
+    ...pbTag(1, 0), 1,
+    ...pbTag(2, 0), ...pbVarint(7n),
+    ...pbTag(3, 0), ...pbVarint(42n),
+    ...pbString(4, "stats"),
+    ...pbString(5, "boxscore"),
+    ...pbString(6, "res-1"),
+    ...pbString(7, "fg-1"),
+    ...pbString(8, "g-1"),
+    ...pbString(9, "basketball"),
+    ...pbString(10, "nba"),
+    ...pbString(11, "nba"),
+    ...pbString(12, "9"),
+    ...pbString(13, "upsert"),
+    ...pbString(14, "live"),
+    ...pbTag(15, 0), ...pbVarint(1700000000000n),
+    ...pbTag(16, 0), ...pbVarint(1700000000500n),
+    ...pbString(17, "{\"pts\":101}"),
+    ...pbString(18, "hash-1"),
+  ];
+  const resourceFrame = decodeMarketStreamFrame(Uint8Array.of(0x26, ...resourcePayload));
+  assert.equal(resourceFrame?.type, "SportsResourceUpdate");
+  assert.equal(resourceFrame.tag, 0x26);
+  assert.equal(resourceFrame.data.schemaVersion, 1);
+  assert.equal(resourceFrame.data.leaseEpoch, 7n);
+  assert.equal(resourceFrame.data.seq, 42n);
+  assert.equal(resourceFrame.data.dataset, "stats");
+  assert.equal(resourceFrame.data.resource, "boxscore");
+  assert.equal(resourceFrame.data.gameId, "g-1");
+  assert.equal(resourceFrame.data.occurredAtMs, 1700000000000n);
+  assert.equal(resourceFrame.data.publishedAtMs, 1700000000500n);
+  assert.equal(resourceFrame.data.dataJson, "{\"pts\":101}");
+  assert.equal(resourceFrame.data.contentHash, "hash-1");
+
+  const gamePayload = [
+    ...pbString(1, "g-1"),
+    ...pbString(23, "2026"),
+    ...pbString(24, "regular"),
+    ...pbString(25, "{\"venue\":\"Garden\"}"),
+  ];
+  const gameUpdatePayload = [
+    ...pbTag(1, 0), 1,
+    ...pbString(4, "g-1"),
+    ...pbMessage(6, gamePayload),
+  ];
+  const participantPayload = [
+    ...pbString(1, "Player One"),
+    ...pbString(5, "PG"),
+    ...pbString(6, "11"),
+  ];
+  const eventPayload = [
+    ...pbString(1, "ev-1"),
+    ...pbMessage(16, participantPayload),
+    ...pbString(23, "confirmed"),
+    ...pbString(24, "made"),
+    ...pbString(25, "{\"distance\":24}"),
+  ];
+  const eventUpdatePayload = [
+    ...pbTag(1, 0), 1,
+    ...pbMessage(7, eventPayload),
+  ];
+  const snapshotPayload = [
+    ...pbTag(1, 0), 1,
+    ...pbMessage(3, gameUpdatePayload),
+    ...pbMessage(7, eventUpdatePayload),
+    ...pbMessage(8, resourcePayload),
+  ];
+  const snap = decodeMarketStreamFrame(Uint8Array.of(0x24, ...snapshotPayload));
+  assert.equal(snap?.type, "SportsSnapshot");
+  assert.equal(snap.data.games[0].game?.season, "2026");
+  assert.equal(snap.data.games[0].game?.stage, "regular");
+  assert.equal(snap.data.games[0].game?.detailsJson, "{\"venue\":\"Garden\"}");
+  assert.equal(snap.data.events[0].event?.participants[0].position, "PG");
+  assert.equal(snap.data.events[0].event?.participants[0].jersey, "11");
+  assert.equal(snap.data.events[0].event?.status, "confirmed");
+  assert.equal(snap.data.events[0].event?.outcome, "made");
+  assert.equal(snap.data.events[0].event?.detailsJson, "{\"distance\":24}");
+  assert.equal(snap.data.resources.length, 1);
+  assert.equal(snap.data.resources[0].id, "res-1");
+
+  // New sports topics encode cleanly in subscribe control frames.
+  const topics = [
+    "sports.stats", "sports.lineups", "sports.injuries",
+    "sports.identity", "sports.season_stats", "sports.resources", "sports.*",
+  ] as const;
+  const sub = encodeMarketStreamRequest({ type: "subscribe", provider: "sports", contractId: "all", topics });
+  assert.equal(sub[0], 0x10);
+  assert.deepEqual([...sub.slice(1)], [
+    ...pbString(1, "all"), ...pbString(2, "sports"), ...topics.flatMap((topic) => pbString(3, topic)),
+  ]);
+});
+
+test("decodes OutcomeOHLC optional persistedRevision/volumeScaled and skips unknown fields of all wire types", () => {
+  const ohlcWithOptionals = [
+    ...pbString(2, "Yes"),
+    ...pbTag(8, 0), ...pbVarint(9007199254740995n),
+    ...pbTag(9, 0), ...pbVarint(123456n),
+  ];
+  const ohlcWithoutOptionals = [...pbString(2, "No")];
+  const candle = decodeMarketStreamFrame(Uint8Array.of(
+    0x03,
+    ...pbTag(1, 0), 2,
+    ...pbString(2, "m-1"),
+    ...pbMessage(6, ohlcWithOptionals),
+    ...pbMessage(6, ohlcWithoutOptionals),
+    // Unknown fields across all 4 valid wire types: 0 (varint), 1 (64-bit), 2 (bytes), 5 (32-bit).
+    ...pbTag(99, 0), ...pbVarint(777n),
+    ...pbTag(100, 1), 1, 2, 3, 4, 5, 6, 7, 8,
+    ...pbString(101, "future-field"),
+    ...pbTag(102, 5), 1, 2, 3, 4,
+  ));
+  assert.equal(candle?.type, "Candle");
+  assert.equal(candle.data.outcomes[0].persistedRevision, 9007199254740995n);
+  assert.equal(candle.data.outcomes[0].volumeScaled, 123456n);
+  assert.equal(candle.data.outcomes[1].persistedRevision, undefined);
+  assert.equal(candle.data.outcomes[1].volumeScaled, undefined);
+
+  // Unsupported wire type (3 = deprecated start-group) fails decoding instead of corrupting the stream.
+  assert.throws(() => decodeMarketStreamFrame(Uint8Array.of(0x26, ...pbTag(99, 3))), /Unsupported/);
+});

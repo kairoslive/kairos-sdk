@@ -24,6 +24,7 @@ const streamMessages = {
   0x23: "SportsGameUpdate",
   0x24: "SportsSnapshot",
   0x25: "SportsEventUpdate",
+  0x26: "SportsResourceUpdate",
   0x50: "SyntheticSnapshot",
   0x52: "SyntheticDelta",
   0x53: "SyntheticQuote",
@@ -232,13 +233,16 @@ function writeBytes(output: number[], field: number, bytes: Uint8Array | number[
 export type MarketStreamTopic =
   | "orderbook" | "orderbook_slow" | "trades" | "candles" | "price" | "volume" | "ticks" | "quote"
   | "synthetic" | "synthetic.snapshot" | "synthetic.quote" | "synthetic.trades"
-  | "trades.enriched" | "trades.enriched.pnl" | "sports" | "sports.events" | "analytics"
+  | "trades.enriched" | "trades.enriched.pnl"
+  | "sports" | "sports.events" | "sports.stats" | "sports.lineups" | "sports.injuries"
+  | "sports.identity" | "sports.season_stats" | "sports.resources" | "sports.*"
+  | "analytics"
   | (string & {});
 
 export interface MarketStreamContract {
   /** Provider's subscription namespace, e.g. polymarket, synthetic, or sports. */
   provider: string;
-  /** Use the id for this topic: e.g. Polymarket condition id for a book, numeric id for trades. */
+  /** Use the id for this topic: e.g. Polymarket condition id for a book, numeric id for trades, `league:nba` for sports. */
   contractId: string;
 }
 

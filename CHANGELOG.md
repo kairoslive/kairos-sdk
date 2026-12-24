@@ -1,13 +1,53 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+### Breaking
+
+- `sdk.perps`, `PerpsClient` and `PerpsMarketsClient` use the production hosts by default. They used staging before. Orders placed with the default options are now live and use real funds.
+- `fees.settle` pays only Kairos's fee treasury (`KAIROS_FEE_TREASURY`) and throws `SafetyCheckError` for any other payee.
+- `wallet.routedOrder` checks every request against the approved plan before the wallet signs, and throws `SafetyCheckError` for anything else. That includes a venue setup step in the middle of a route, which 0.7.0 signed unchecked: run `wallet.setup` first, then order again.
+- `FeeSettlementRequiredError.assetKey`, `owedRaw` and `thresholdRaw` can be undefined: some partners are billed one USD total, reported as `unifiedOwedMicroUsd` and `thresholdMicroUsd`.
+- `FeeSettlement.venue` can be null, and `refunded` is a new final status.
+- The exported `WalletContext` type has a new `loginRequest` member.
+- The exported `Venue` union includes `"kalshi"`. Callers using exhaustive `Record<Venue, ...>` maps or switches on `Venue` must handle `"kalshi"`, and `Step.request.params` for `kalshi_sign_request` is an object rather than an array.
+- `DataPaths` no longer has four sports fixture paths that are not part of the published API. Use `sdk.data.sportsResources` or the `sports.*` stream topics.
 
 ### Added
 
+- Wallet grants: `wallet.grants.{challenge, sign, create, request, list, reduce, revoke}` and `wallet.useGrant`. The user signs once, and your API key can keep reading the wallet within the approved scopes. `provider` is now optional for servers that only read.
+- `wallet.tradePreview`: the unsigned orders a routed buy would place, for a grant with `trade:prepare`.
+- `wallet.quoteMove` and `wallet.move`: move collateral between a wallet's own venue accounts. Every request is checked against the quote before the wallet signs.
+- Tempo USDC.e as a funding source: `wallet.status(wallet, { include: "tempo" })`, `wallet.approveTempo` and `TempoApprovalRequiredError`.
+- `wallet.routedOrder` sells as well as buys, and takes `limitPrice`, `postOnly`, `expiresAt`, `GTC` and `GTD`. `wallet.routeQuote` prices the same input without placing anything.
+- `wallet.tradePlans.prepareRouted` and `runPrepared`: a routed buy whose plans can each bridge from up to two sources.
+- Kalshi on `/v3`: `kalshiSigner` signs orders, cancels and routed legs with your own Kalshi trading key; `wallet.setup` takes `kalshi: { tradingKeyId, publicKeyPem }`; `wallet.cancel` accepts `venue` and `venueOrderIds`; and `wallet.cancelAll` accepts `{ venue: "kalshi" }`. Adds `KalshiSignRequest`, and `Venue` includes `"kalshi"`.
+- `onchain.redeem` works on Polymarket V1 markets. It redeems the whole position, and checks that only this market's tokens move.
+- `wallet.orderRecovery` and `orderRecoveryPage`: every Polymarket order and fill recorded in a past window.
+- `fees.settle` pays a USD fee total on a chosen rail (`{ rail }`), with an optional `maxUsd`.
+- `sdk.execution.collateral` (`CollateralClient`): `rails`, `quote`, `open`, `list` and `get` for moves between your account's venues. `open` needs an idempotency key that you keep. Adds `newCollateralIdempotencyKey`, `isCollateralMoveFinal` and `matchesCollateralIdempotencyKey`.
+- `sdk.execution.routeCancel`, and exported types for routed quotes, buys, closes and views.
+- `sdk.perps.routeQuote` and `sdk.perps.markets.instrumentMatches`.
+- `sdk.data.sportsResources`, `SportsResourceUpdate` stream frames, and the `sports.stats`, `sports.lineups`, `sports.injuries`, `sports.identity`, `sports.season_stats`, `sports.resources` and `sports.*` topics.
+- Webhook types `position.updated`, `balance.updated`, `transfer.*`, `move.*` and `sor_fee.*`, and the envelope's timestamps and `attempt`.
 - `sponsorTransaction` on the wallet client: you, or your wallet provider, pay the wallet's gas. Every transaction a step asks for goes through it as `{ chainId, from, to, data, value }`. That covers Predict.fun and Polymarket approvals, BNB funding and Predict.fun fee payments. Signatures still come from the wallet. Requests carry `X-Kairos-Gas: sponsored`, so Kairos never asks the wallet to hold gas. Exports `SponsoredTransaction` and `SponsorTransaction`.
+
+### Changed
+
+- OpenAPI types are regenerated from the production specs, and the generators read `https://app.kairos.trade/openapi/` by default.
+- `RouteBuyInput`, `RouteCloseInput` and perp actions no longer require fields the server defaults.
+- `fees.settleAll` also pays a USD fee total.
+- `ActionFailedError.outcomeUnknown` is true when an action was still running at the timeout.
+- Fees, trade plans and on-chain intents are no longer marked as staging previews.
 
 ### Fixed
 
+- `fees.settle` works for wallets that hold their own pUSD.
+- Trade plan funding permits are refused unless they are tied to a deposit credited to the wallet.
+- Trade plans, moves, fee payments and on-chain intents check more of what the wallet signs: exact typed data, the wallet's own deposit address, venue contracts, deadlines and gas.
+- `tradePlans.run` accepts an immediate Polymarket buy whose size the server cut to whole cents.
+- `onchain.split` works when the wallet has already approved pUSD, and on neg-risk and V2 markets, where the first split sets an unlimited approval. It is accepted only for the two Polymarket contracts that trading needs it for.
+- `KairosError.outcomeUnknown` is true for `MOVE_OUTCOME_UNKNOWN`, `SUBMISSION_OUTCOME_UNKNOWN` and `OUTCOME_UNKNOWN`.
 - Sponsored gas with Privy: the README example passed `value` as a hex string, which Privy's `sendTransaction` reads as text (`"0x0"` became `0x307830` wei), so every sponsored call reverted. The example now passes a bigint. In an approvals batch, a call the sponsor refuses for arriving too fast (HTTP `429`, `too_many_requests`) is asked again after a wait instead of failing the step, so Predict.fun's 12 approvals get through Privy's rate limit. A single transaction is never repeated.
 - Embedded wallets such as Privy's: a wallet that refuses to switch to a chain its app has not configured (EIP-1193 `4901`) still answers signature-only steps, since each signature names its own chain. The SDK then switches the wallet back to the chain it was on. Transactions still need the switch, and a user who declines the switch is never asked to sign.
 - `wallet_sendCalls` falls back to `fallbackRequests` on any error except the user declining (`4001`, WalletConnect's `5000`, EIP-5792's `5750`, or a "user rejected" message). Privy's embedded wallet passes the method to the chain's RPC node, so the error code depends on the node. An abort stops the fallback before its next transaction. A failed `eth_sendTransaction` request still falls back only when the wallet lacks the method.

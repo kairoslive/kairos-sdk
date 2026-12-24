@@ -1,5 +1,5 @@
-// Trade plans (/v3/trade-plans), preview: one buy or sell, signed up front in one batch with a fee ceiling and deadlines.
-// When the venue account is short, a plan can first bridge exactly the shortfall from the wallet's USDC on Polygon or Arbitrum.
+// Trade plans (/v3/trade-plans): one buy or sell, signed up front in one batch with a fee ceiling and deadlines.
+// When the venue account is short, a plan can first bridge exactly the shortfall from another balance of the wallet's.
 
 import {
   SafetyCheckError,
@@ -7,6 +7,7 @@ import {
   canonicalDecimal,
   canonicalJson,
   canonicalRaw,
+  exactUnits,
   idempotencyKey,
   lowerAddress,
   marketRef,
@@ -23,6 +24,7 @@ import {
   typedDataRequest,
   typedDoc,
   uintValue,
+  units,
   unixSeconds,
   valueHash,
   type CallOptions,
@@ -30,12 +32,15 @@ import {
   type MarketRef,
   type TypedDoc,
 } from "./common.ts";
-import type { Side, TimeInForce, Venue, WalletContext } from "./wallets.ts";
+import { BNB_USDT, BridgeCheck, HYPERCORE_USDC, depositWalletsOf, type ApproveDeposit, type BridgeDeposit, type Refuse } from "./bridge-checks.ts";
+import { CONTRACT_DOMAIN as EIP712_DOMAIN, sameTypes, type TypeTable } from "./typed-data.ts";
+import type { RoutePlan, Side, TimeInForce, Venue, WalletContext } from "./wallets.ts";
+
+/** Kalshi has no trade plans. */
+type PlanVenue = Exclude<Venue, "kalshi">;
 import {
-  CTF_EXCHANGE_V1_LOWER,
   CTF_EXCHANGE_V2_LOWER,
   EXCHANGE_V3_LOWER,
-  NEG_RISK_CTF_EXCHANGE_V1_LOWER,
   NEG_RISK_CTF_EXCHANGE_V2_LOWER,
   PUSD_LOWER,
 } from "./signing/polymarket-contracts.generated.ts";
@@ -70,11 +75,15 @@ export interface TradePlanOrder {
   expiresAt?: string;
 }
 
-/** Bridge the shortfall from this source. Raw amounts are integer strings in the source token's base units. */
+/**
+ * Bridge the shortfall from this source. Raw amounts are integer strings in the source token's base units.
+ * `run` takes USDC on Polygon or Arbitrum. A routed buy takes pUSD on Polygon (from the wallet's Polymarket deposit
+ * wallet), USDC.e on Tempo, Hyperliquid spot USDC, or USDT on BNB Chain (which the wallet sends itself).
+ */
 export interface TradePlanFundingInput {
-  /** Decimal chain id: `"137"` (Polygon) or `"42161"` (Arbitrum). */
+  /** Decimal chain id: `"137"` Polygon, `"42161"` Arbitrum, `"4217"` Tempo, `"56"` BNB Chain, `"1337"` Hyperliquid spot. */
   sourceChainId: string;
-  /** That chain's native USDC. */
+  /** The token's contract on that chain (on `"1337"`, Hyperliquid's USDC token id). */
   sourceToken: string;
   /** The most the source may be debited, bridge fees included. */
   maxAmountRaw: string;
@@ -171,7 +180,7 @@ export interface FundingPlan {
   destinationDecimals: number;
   /** Equals the plan's `tradingWallet`. */
   recipient: string;
-  /** Where a failed bridge refunds: the wallet. */
+  /** Where a failed bridge refunds: the wallet, or its Polymarket deposit wallet when that paid. */
   refundRecipient: string;
   requiredArrivalRaw: string;
   minimumArrivalRaw: string;
@@ -184,9 +193,9 @@ export interface FundingPlan {
 
 /** One thing the wallet signs. Sign `request` on `chainId` and answer with `requestId: id`. */
 export interface TradePlanWalletRequest {
-  /** `plan`, `trade`, `funding-1` or `funding-2`. */
+  /** `plan`, `trade`, or the bridge's own step such as `funding-1`; a second source's steps start with `second-`. */
   id: string;
-  purpose: "plan" | "trade" | "funding";
+  purpose: "plan" | "trade" | "funding" | "second_funding";
   kind: "signature" | "transaction";
   signer: string;
   chainId: string | null;
@@ -205,19 +214,40 @@ export interface TradePlanExecution {
   committed: boolean;
   phase: "collecting" | "funding" | "trade" | "finished";
   fundingStatus: "not_required" | "not_started" | "pending" | "awaiting_client" | "unknown" | "confirmed" | "failed" | "refunded";
-  tradeStatus: "not_started" | "unknown" | "accepted" | "failed" | "expired" | (string & {});
+  /** `accepted`: a resting order is on the venue, or an immediate one filled at least partly. */
+  tradeStatus: "not_started" | "pending" | "unknown" | "accepted" | "failed" | "expired" | (string & {});
   movementId?: string;
+  /** The same for `secondFunding`. */
+  secondMovementId?: string;
   /** The Kairos order id once placed. */
   orderId?: string;
   venueOrderId?: string;
   venueOrderStatus?: string;
+  /** Once matching is final: net shares delivered (after a venue fee taken in shares), what they cost, and the average price. */
+  filledSize?: string;
+  filledNotional?: string;
+  avgPrice?: string;
   confirmedArrivalRaw?: string;
+  secondArrivalRaw?: string;
   refundedAmountRaw?: string;
 }
 
+/** `OUTCOME_UNKNOWN` is still being checked: keep reading. The rest are final. `NO_MATCH`: an immediate order filled nothing. */
+export type TradePlanErrorCode =
+  | "OUTCOME_UNKNOWN"
+  | "PLAN_EXPIRED"
+  | "TRADE_EXPIRED"
+  | "FUNDING_EXPIRED"
+  | "FUNDING_SHORTFALL"
+  | "COLLATERAL_CHANGED"
+  | "VENUE_REJECTED"
+  | "NO_MATCH"
+  | "PREFLIGHT_REFUSED"
+  | "NATIVE_NOT_DISPATCHED"
+  | (string & {});
+
 export interface TradePlanError {
-  /** `OUTCOME_UNKNOWN` (in flight), `PLAN_EXPIRED`, `TRADE_EXPIRED`, `FUNDING_SHORTFALL`, `COLLATERAL_CHANGED`, `VENUE_REJECTED`, `PREFLIGHT_REFUSED`, `NATIVE_NOT_DISPATCHED`. */
-  code: string;
+  code: TradePlanErrorCode;
   message: string;
   stepId?: string;
   /** `reconcile` (keep reading) or `inspect_funds` (it ended; check where the collateral is). */
@@ -241,9 +271,9 @@ export interface TradePlan {
   /** The deployment the plan is bound to. */
   audience: string;
   interactionMode: "single_batch" | "allow_followup";
-  submission: { funding: "kairos" | "client"; trade: "kairos" };
+  submission: { funding: "kairos" | "client"; trade: "kairos"; gas?: "wallet" | "sponsored" };
   status: TradePlanStatus;
-  venue: Venue;
+  venue: PlanVenue;
   /** Opaque signed identifier. */
   tradeExecutionRegion: string;
   /** The order as it will be placed; check it before signing (`run` does). */
@@ -253,6 +283,8 @@ export interface TradePlan {
   tradePayloadDigest: string;
   tradeBudget: TradeBudget;
   funding: FundingPlan | null;
+  /** A second source bridging alongside `funding`, on routed buys only. The order is placed once both have arrived. */
+  secondFunding?: FundingPlan | null;
   createdAt: string;
   /** Answer and execute before this. */
   executeBefore: string;
@@ -278,15 +310,78 @@ export interface TradePlanWaitOptions extends CallOptions {
   pollIntervalMs?: number;
 }
 
-export interface RunTradePlanOptions extends TradePlanWaitOptions {
-  /** Default: a random UUID. Reuse it to resume the same plan after a crash. */
-  idempotencyKey?: string;
+export interface SignTradePlanOptions extends TradePlanWaitOptions {
   /** Refuse to sign when the plan could debit more collateral than this (base units). */
   maxDebitRaw?: string | bigint;
   /** Pin the ERC-1155 outcome token when supplying a string market reference. */
   outcomeTokenId?: string | bigint;
   /** Called before each signature, e.g. to explain it in your UI. */
   onSign?: (request: TradePlanWalletRequest, plan: TradePlan) => void;
+  /** Needed for a plan funded from pUSD: its bridge names a single-use address the SDK cannot verify. Without it the plan is refused. */
+  approveDeposit?: ApproveDeposit;
+}
+
+export interface RunTradePlanOptions extends SignTradePlanOptions {
+  /** Default: a random UUID. Reuse it to resume the same plan after a crash. */
+  idempotencyKey?: string;
+}
+
+/** What a prepared plan must match before `runPrepared` signs it: the order and every balance the user agreed to spend. */
+export interface ApprovedTradePlan {
+  wallet: string;
+  /** A leg of the approved route fits as it is. Its `clientOrderId` is checked only when given. */
+  order: Omit<TradePlanInput["order"], "clientOrderId" | "timeInForce" | "expiresAt"> & {
+    clientOrderId?: string | null;
+    timeInForce?: TimeInForce | (string & {});
+    expiresAt?: Date | number | string | null;
+  };
+  /** Each source the plan may bridge from, with its caps. A plan may use fewer, never another or the same one twice. */
+  funding?: TradePlanFundingInput | readonly TradePlanFundingInput[] | null;
+  /** The latest trade deadline agreed to: what the plan was prepared with. */
+  tradeSubmitBefore: Date | number | string;
+  ctfDependencies?: string[];
+}
+
+/** A buy split across venues, each leg bridged from whichever of the `funding` balances suits it. */
+export interface RoutedTradePlanInput {
+  wallet: string;
+  market: MarketRef;
+  outcome: string;
+  /** Shares in total, across venues. */
+  size: string | number;
+  /** Most a share may cost, fees included (0–1). This or `limitPrice` is required. */
+  maxPrice?: string | number;
+  /** Worst price an order may carry, before fees (0–1). Required for GTC and GTD. */
+  limitPrice?: string | number;
+  /** Default `FAK`. GTC or GTD rests what does not fill at once. */
+  timeInForce?: "FAK" | "IOC" | "GTC" | "GTD";
+  /** GTC or GTD only: rest on one venue without crossing. */
+  postOnly?: boolean;
+  /** Unix seconds; GTD only. Must be after `tradeSubmitBefore`. */
+  expiresAt?: number;
+  /** 1–99. */
+  slippageCents?: number;
+  /** One balance, or up to four on different venues. */
+  funding: TradePlanFundingInput | readonly TradePlanFundingInput[];
+  /** The last moment Kairos may place a trade: at most 5 minutes out. Default: now + 240 s. */
+  tradeSubmitBefore?: Date | number | string;
+}
+
+/** One leg of a routed plan: its plan, or why there is none yet. */
+export interface RoutedTradePlanLeg {
+  index: number;
+  plan?: TradePlan;
+  /** `waiting_for_prior_funding`: prepare again with the same input and key once the leg before it is funded. */
+  status?: "waiting_for_prior_funding" | "expired" | "prepare_error";
+  httpStatus?: number;
+  error?: { error: string; code?: string; [key: string]: unknown };
+}
+
+export interface RoutedTradePlans {
+  routeId: string;
+  /** Fixed by the first call: `route.legs[i]` is what `legs[i].plan` places. */
+  route: RoutePlan;
+  legs: RoutedTradePlanLeg[];
 }
 
 const TERMINAL: ReadonlySet<TradePlanStatus> = new Set(["completed", "expired", "failed", "funded_trade_failed", "funded_trade_expired", "refunded"]);
@@ -297,7 +392,7 @@ export function isTradePlanFinal(plan: Pick<TradePlan, "status">): boolean {
 }
 
 /**
- * Preview: staging only for now. The wallet must be set up on the venue first (`wallet.setup`).
+ * The wallet must be set up on the venue first (`wallet.setup`).
  * Requests carry the wallet's login token (partner id) or your API key, which must own the wallet.
  */
 export class TradePlansClient {
@@ -310,6 +405,29 @@ export class TradePlansClient {
   /** Prepare a plan for the wallet to sign. The same `idempotencyKey` and input return the same plan. */
   async prepare(input: TradePlanInput, opts: { idempotencyKey?: string } & CallOptions = {}): Promise<TradePlan> {
     return this.send(prepareBody(input), opts.idempotencyKey ?? idempotencyKey(), opts);
+  }
+
+  /**
+   * Prepare a buy split across venues, bridging from the balances in `funding`. Nothing is signed: show `route`, then
+   * give each leg's plan to `runPrepared` with the matching `route.legs` entry. The same input and `idempotencyKey`
+   * return the same route with the legs' current plans, so set `tradeSubmitBefore` too when you mean to call it again.
+   * Always needs the wallet's login, with an API key too. A Tempo source may first throw `TempoApprovalRequiredError`.
+   */
+  async prepareRouted(input: RoutedTradePlanInput, opts: { idempotencyKey?: string } & CallOptions = {}): Promise<RoutedTradePlans> {
+    const { wallet, market, funding, size, maxPrice, limitPrice, tradeSubmitBefore, ...rest } = input;
+    if (maxPrice === undefined && limitPrice === undefined) throw new Error("maxPrice or limitPrice is required");
+    const body = {
+      ...rest,
+      wallet: lowerAddress(wallet, "wallet"),
+      market: marketRef(market),
+      size: canonicalDecimal(size, "size"),
+      ...(maxPrice !== undefined ? { maxPrice: canonicalDecimal(maxPrice, "maxPrice") } : {}),
+      ...(limitPrice !== undefined ? { limitPrice: canonicalDecimal(limitPrice, "limitPrice") } : {}),
+      funding: fundingWire(funding),
+      tradeSubmitBefore: tradeSubmitBefore !== undefined ? rfc3339(tradeSubmitBefore) : secondsFromNow(240),
+    };
+    const headers = { "idempotency-key": checkedKey(opts.idempotencyKey ?? idempotencyKey()) };
+    return this.ctx.loginRequest<RoutedTradePlans>(body.wallet, "POST", "/v3/trade-plans/routed", { body, headers, signal: opts.signal });
   }
 
   get(id: string, wallet: string, opts: CallOptions = {}): Promise<TradePlan> {
@@ -331,7 +449,10 @@ export class TradePlansClient {
     return this.post(id, wallet, "reports", { planHash, reports }, opts);
   }
 
-  /** Read the plan until it is final. `completed` means the venue accepted the order, not that it filled. */
+  /**
+   * Read the plan until it is final. `completed` means a resting order is on the venue (not that it filled), or an
+   * immediate one filled at least partly: see `execution.filledSize`.
+   */
   async wait(id: string, wallet: string, opts: TradePlanWaitOptions = {}, last?: TradePlan): Promise<TradePlan> {
     const signal = this.ctx.signal(opts);
     const interval = opts.pollIntervalMs ?? this.ctx.pollIntervalMs;
@@ -353,20 +474,54 @@ export class TradePlansClient {
   /**
    * Prepare, check, sign, execute and wait. Before anything is signed it refuses (with `SafetyCheckError`) a plan whose
    * wallet, order, funding, deadlines or budget differ from the request, beyond what the server may rewrite: the outcome's
-   * canonical name (on Hyperliquid, its coin), and Predict.fun GTC becoming GTD bounded by the venue session.
+   * canonical name (on Hyperliquid, its coin), Predict.fun GTC becoming GTD bounded by the venue session, and the size of an
+   * immediate Polymarket buy, cut to the most shares that cost whole cents (`plan.order.size` has what was ordered).
    * Client-owned funding is refused; use `prepare`/`answer`/`report` for it. Returns the final plan: check `status`.
    */
   async run(input: TradePlanInput, opts: RunTradePlanOptions = {}): Promise<TradePlan> {
     if ((input.submission?.funding ?? "kairos") !== "kairos") {
       throw new Error("run supports Kairos-submitted funding only; sign and post client-owned permits yourself");
     }
-    const signal = this.ctx.signal(opts);
     const body = prepareBody(input);
-    const tokenId = expectedOutcomeToken(input, body.order, opts.outcomeTokenId);
-    let plan = await this.send(body, opts.idempotencyKey ?? idempotencyKey(), { signal });
+    const tokenId = expectedOutcomeToken(input.order, body.order, opts.outcomeTokenId);
+    const plan = await this.send(body, opts.idempotencyKey ?? idempotencyKey(), { signal: this.ctx.signal(opts) });
+    return this.finish(plan, { ...body, funding: body.funding ? [body.funding] : [] }, tokenId, opts);
+  }
+
+  /**
+   * Check, sign, execute and wait for a plan prepared elsewhere, such as a leg of `prepareRouted`. The plan is held to
+   * `approved` as strictly as `run` holds one to its input, and a second funding source to the same checks as the first.
+   * A plan the wallet funds with its own transactions (USDT on BNB Chain) is refused; use `answer`/`execute`/`report`.
+   */
+  async runPrepared(plan: TradePlan, approved: ApprovedTradePlan, opts: SignTradePlanOptions = {}): Promise<TradePlan> {
+    const { clientOrderId, expiresAt, timeInForce, ...order } = approved.order;
+    const terms = orderTerms({
+      ...order,
+      timeInForce: timeInForce as TimeInForce | undefined,
+      clientOrderId: clientOrderId ?? undefined,
+      expiresAt: expiresAt ?? undefined,
+    });
+    const tokenId = expectedOutcomeToken(order, terms, opts.outcomeTokenId);
+    const body: ApprovedTerms = {
+      wallet: lowerAddress(approved.wallet, "wallet"),
+      order: clientOrderId ? terms : { ...terms, clientOrderId: undefined },
+      funding: fundingList(approved.funding).map(fundingBody),
+      tradeSubmitBefore: rfc3339(approved.tradeSubmitBefore),
+      ctfDependencies: approved.ctfDependencies,
+    };
+    return this.finish(plan, body, tokenId, opts);
+  }
+
+  private async finish(plan: TradePlan, approved: ApprovedTerms, tokenId: bigint | undefined, opts: SignTradePlanOptions): Promise<TradePlan> {
+    const signal = this.ctx.signal(opts);
+    const { wallet } = approved;
     if (TERMINAL.has(plan.status)) return plan;
-    if (plan.execution.committed) return this.wait(plan.id, body.wallet, opts, plan);
-    checkPrepared(plan, body, opts, tokenId);
+    if (plan.execution.committed) return this.wait(plan.id, wallet, opts, plan);
+    for (const deposit of checkPrepared(plan, approved, opts, tokenId)) {
+      if (!(await opts.approveDeposit?.(deposit))) {
+        throw new SafetyCheckError(`refusing to sign trade plan ${plan.id}: it pays ${deposit.to}, an address only the bridge can vouch for; pass approveDeposit to allow it`, plan);
+      }
+    }
 
     const answers: TradePlanAnswer[] = [];
     for (const req of plan.requests) {
@@ -378,15 +533,13 @@ export class TradePlansClient {
     }
     // Execute is idempotent, so a reply lost in transit is safe to ask for again.
     const deadline = Math.min(Date.now() + (opts.timeoutMs ?? this.ctx.timeoutMs), Date.parse(plan.executeBefore) + 60_000);
-    const id = plan.id;
-    const planHash = plan.planHash;
-    plan = await retryTransient(() => this.execute(id, body.wallet, planHash, answers, { signal }), deadline, opts.pollIntervalMs ?? this.ctx.pollIntervalMs, signal);
-    return this.wait(plan.id, body.wallet, opts, plan);
+    const { id, planHash } = plan;
+    const executed = await retryTransient(() => this.execute(id, wallet, planHash, answers, { signal }), deadline, opts.pollIntervalMs ?? this.ctx.pollIntervalMs, signal);
+    return this.wait(id, wallet, opts, executed);
   }
 
   private send(body: PrepareBody, key: string, opts: CallOptions): Promise<TradePlan> {
-    if (!/^[\x21-\x7e]{1,128}$/.test(key)) throw new Error("idempotencyKey must be 1–128 visible ASCII characters");
-    return this.ctx.request<TradePlan>(body.wallet, "POST", "/v3/trade-plans", { body, headers: { "idempotency-key": key }, signal: opts.signal });
+    return this.ctx.request<TradePlan>(body.wallet, "POST", "/v3/trade-plans", { body, headers: { "idempotency-key": checkedKey(key) }, signal: opts.signal });
   }
 
   private post(id: string, wallet: string, op: string, body: unknown, opts: CallOptions): Promise<TradePlan> {
@@ -404,9 +557,46 @@ interface PrepareBody {
   ctfDependencies?: string[];
 }
 
-/** The wire body, with the server's value rules checked here so mistakes fail before a round trip. */
-function prepareBody(input: TradePlanInput): PrepareBody {
-  const o = input.order;
+/** What the caller agreed to, whatever prepared the plan. */
+interface ApprovedTerms {
+  wallet: string;
+  order: Omit<TradePlanOrder, "clientOrderId"> & { clientOrderId?: string };
+  funding: readonly Required<TradePlanFundingInput>[];
+  tradeSubmitBefore: string;
+  ctfDependencies?: string[];
+}
+
+function checkedKey(key: string): string {
+  if (!/^[\x21-\x7e]{1,128}$/.test(key)) throw new Error("idempotencyKey must be 1–128 visible ASCII characters");
+  return key;
+}
+
+function fundingList(funding: TradePlanFundingInput | readonly TradePlanFundingInput[] | null | undefined): readonly TradePlanFundingInput[] {
+  if (!funding) return [];
+  return Array.isArray(funding) ? funding : [funding as TradePlanFundingInput];
+}
+
+function fundingBody(f: TradePlanFundingInput): Required<TradePlanFundingInput> {
+  const hyperCore = f.sourceChainId === "1337";
+  if (hyperCore && !sameHex(f.sourceToken, HYPERCORE_USDC)) throw new Error("funding.sourceToken must be Hyperliquid's USDC token id");
+  return {
+    sourceChainId: canonicalRaw(f.sourceChainId, "funding.sourceChainId", { positive: true }),
+    sourceToken: hyperCore ? HYPERCORE_USDC : lowerAddress(f.sourceToken, "funding.sourceToken"),
+    maxAmountRaw: canonicalRaw(f.maxAmountRaw, "funding.maxAmountRaw", { positive: true }),
+    maxGasCostRaw: canonicalRaw(f.maxGasCostRaw ?? "0", "funding.maxGasCostRaw"),
+    slippageBps: checkBps(f.slippageBps),
+  };
+}
+
+/** One or several sources as the routed endpoints take them. */
+export function fundingWire(funding: TradePlanFundingInput | readonly TradePlanFundingInput[]): Required<TradePlanFundingInput> | Required<TradePlanFundingInput>[] {
+  const sources = fundingList(funding).map(fundingBody);
+  if (!sources.length) throw new Error("funding needs at least one source");
+  return sources.length === 1 ? sources[0] : sources;
+}
+
+/** The order as it goes on the wire, with the server's value rules checked here so mistakes fail before a round trip. */
+function orderTerms(o: TradePlanInput["order"]): TradePlanOrder {
   const side = o.side ?? "buy";
   if (side !== "buy" && side !== "sell") throw new Error("side must be buy or sell");
   const market = typeof o.market === "string"
@@ -420,7 +610,7 @@ function prepareBody(input: TradePlanInput): PrepareBody {
   if ((timeInForce === "GTD") !== (o.expiresAt !== undefined)) throw new Error("expiresAt is required with GTD and only with GTD");
   const clientOrderId = o.clientOrderId ?? randomClientOrderId();
   if (!/^[\x21-\x7e]{1,128}$/.test(clientOrderId)) throw new Error("clientOrderId must be 1–128 visible ASCII characters");
-  const order: TradePlanOrder = {
+  return {
     market: side === "sell" && !market.includes(":") ? `polymarket:${market}` : market,
     outcome: o.outcome,
     side,
@@ -431,17 +621,13 @@ function prepareBody(input: TradePlanInput): PrepareBody {
     clientOrderId,
     ...(o.expiresAt !== undefined ? { expiresAt: rfc3339(o.expiresAt) } : {}),
   };
-  const f = input.funding;
-  if (side === "sell") validateSellInput(order, input);
-  const funding = f
-    ? {
-        sourceChainId: canonicalRaw(f.sourceChainId, "funding.sourceChainId", { positive: true }),
-        sourceToken: lowerAddress(f.sourceToken, "funding.sourceToken"),
-        maxAmountRaw: canonicalRaw(f.maxAmountRaw, "funding.maxAmountRaw", { positive: true }),
-        maxGasCostRaw: canonicalRaw(f.maxGasCostRaw ?? "0", "funding.maxGasCostRaw"),
-        slippageBps: checkBps(f.slippageBps),
-      }
-    : null;
+}
+
+/** The wire body. */
+function prepareBody(input: TradePlanInput): PrepareBody {
+  const order = orderTerms(input.order);
+  if (order.side === "sell") validateSellInput(order, input);
+  const funding = input.funding ? fundingBody(input.funding) : null;
   return {
     wallet: lowerAddress(input.wallet, "wallet"),
     interactionMode: input.interactionMode ?? "single_batch",
@@ -520,45 +706,73 @@ export function tradePlanAuthorization(plan: TradePlan, chainId: bigint): Eip119
   });
 }
 
-const PLAN_PURPOSES = new Set(["plan", "trade", "funding"]);
-const VENUE_CHAINS: Record<Venue, readonly bigint[]> = { polymarket: [137n], predictfun: [56n], hyperliquid: [42161n, 421614n] };
-const POLYMARKET_EXCHANGES = [CTF_EXCHANGE_V2_LOWER, NEG_RISK_CTF_EXCHANGE_V2_LOWER, CTF_EXCHANGE_V1_LOWER, NEG_RISK_CTF_EXCHANGE_V1_LOWER];
+const PLAN_PURPOSES = new Set(["plan", "trade", "funding", "second_funding"]);
+const VENUE_CHAINS: Record<PlanVenue, readonly bigint[]> = { polymarket: [137n], predictfun: [56n], hyperliquid: [42161n, 421614n] };
 const SHARE_DECIMALS = { polymarket: 6, predictfun: 18 } as const;
 type SellVenue = keyof typeof SHARE_DECIMALS;
-const PREDICTFUN_USDT = "0x55d398326f99059ff775485246999027b3197955";
-const PREDICTFUN_EXCHANGES = [
+export const PREDICTFUN_EXCHANGES = [
   "0x8bc070bedab741406f4b1eb65a72bee27894b689",
   "0x365fb81bd4a24d6303cd2f19c349de6894d8d58a",
   "0x6beb5a40c032afc305961162d8204cda16decfa5",
   "0x8a289d458f5a134ba40015085a8f50ffb681b41d",
 ];
+export function isKnownPolymarketExchange(exchange: string, version: unknown): boolean {
+  return version === "3"
+    ? exchange === EXCHANGE_V3_LOWER
+    : version === "2" && (exchange === CTF_EXCHANGE_V2_LOWER || exchange === NEG_RISK_CTF_EXCHANGE_V2_LOWER);
+}
 const UINT256_LIMIT = 1n << 256n;
+const DECIMAL_UINT = /^(0|[1-9][0-9]*)$/;
 const ZERO_BYTES32 = "0x" + "00".repeat(32);
-const EIP712_DOMAIN = [
-  ["name", "string"], ["version", "string"], ["chainId", "uint256"], ["verifyingContract", "address"],
-];
-const ORDER_PREFIX = [["salt", "uint256"], ["maker", "address"], ["signer", "address"]];
-const ORDER_AMOUNTS = [["tokenId", "uint256"], ["makerAmount", "uint256"], ["takerAmount", "uint256"]];
-const ORDER_SIDE = [["side", "uint8"], ["signatureType", "uint8"]];
-const SELL_TYPES = {
-  polymarket: {
-    EIP712Domain: EIP712_DOMAIN,
-    TypedDataSign: [["contents", "Order"], ...EIP712_DOMAIN, ["salt", "bytes32"]],
-    Order: [...ORDER_PREFIX, ...ORDER_AMOUNTS, ...ORDER_SIDE, ["timestamp", "uint256"], ["metadata", "bytes32"], ["builder", "bytes32"]],
-  },
-  predictfun: {
-    EIP712Domain: EIP712_DOMAIN,
-    Order: [
-      ...ORDER_PREFIX, ["taker", "address"], ...ORDER_AMOUNTS,
-      ["expiration", "uint256"], ["nonce", "uint256"], ["feeRateBps", "uint256"], ...ORDER_SIDE,
-    ],
-  },
+const ORDER_PREFIX = [["salt", "uint256"], ["maker", "address"], ["signer", "address"]] as const;
+const ORDER_AMOUNTS = [["tokenId", "uint256"], ["makerAmount", "uint256"], ["takerAmount", "uint256"]] as const;
+const ORDER_SIDE = [["side", "uint8"], ["signatureType", "uint8"]] as const;
+const POLYMARKET_ORDER_FIELDS = [...ORDER_PREFIX, ...ORDER_AMOUNTS, ...ORDER_SIDE, ["timestamp", "uint256"], ["metadata", "bytes32"], ["builder", "bytes32"]] as const;
+export const POLYMARKET_DEPOSIT_ORDER_TYPES: TypeTable = {
+  EIP712Domain: EIP712_DOMAIN,
+  TypedDataSign: [["contents", "Order"], ...EIP712_DOMAIN, ["salt", "bytes32"]],
+  Order: POLYMARKET_ORDER_FIELDS,
 };
+export const POLYMARKET_DIRECT_ORDER_TYPES: TypeTable = {
+  EIP712Domain: EIP712_DOMAIN,
+  Order: POLYMARKET_ORDER_FIELDS,
+};
+export const PREDICTFUN_ORDER_TYPES: TypeTable = {
+  EIP712Domain: EIP712_DOMAIN,
+  Order: [
+    ...ORDER_PREFIX, ["taker", "address"], ...ORDER_AMOUNTS,
+    ["expiration", "uint256"], ["nonce", "uint256"], ["feeRateBps", "uint256"], ...ORDER_SIDE,
+  ],
+};
+const HYPERLIQUID_PLACE_ORDER_TYPES: TypeTable = {
+  EIP712Domain: [["name", "string"], ["version", "string"], ["chainId", "uint256"]],
+  PlaceOrder: [
+    ["wallet", "address"], ["market", "string"], ["outcome", "string"], ["side", "string"],
+    ["price", "string"], ["size", "string"], ["timeInForce", "string"], ["postOnly", "bool"],
+    ["action", "string"], ["expiresAt", "uint256"],
+  ],
+};
+const HYPERLIQUID_GTD_ORDER_TYPES: TypeTable = {
+  ...HYPERLIQUID_PLACE_ORDER_TYPES,
+  PlaceOrder: HYPERLIQUID_PLACE_ORDER_TYPES.PlaceOrder.flatMap((f) => (f[0] === "postOnly" ? [["goodUntil", "uint256"], f] : [f])) as TypeTable[string],
+};
+
+/** Whether the document is a Hyperliquid order of this kind. Only a GTD order has an end, and it must be the approved one. */
+export function isHyperliquidOrder(doc: TypedDoc, timeInForce: unknown, endsAt: bigint | undefined): boolean {
+  if (timeInForce !== "GTD") return sameTypes(doc, HYPERLIQUID_PLACE_ORDER_TYPES);
+  return endsAt !== undefined && endsAt > 0n && sameTypes(doc, HYPERLIQUID_GTD_ORDER_TYPES) && uintValue(doc.message?.goodUntil) === endsAt;
+}
+function rawUint(value: unknown, label: string, refuse: Refuse): bigint {
+  if (typeof value !== "string" || !DECIMAL_UINT.test(value)) refuse(`${label} is malformed`);
+  const n = BigInt(value as string);
+  if (n >= UINT256_LIMIT) refuse(`${label} is malformed`);
+  return n;
+}
 function isSellVenue(venue: string): venue is SellVenue {
   return venue === "polymarket" || venue === "predictfun";
 }
 
-function expectedOutcomeToken(input: TradePlanInput, order: TradePlanOrder, explicit?: string | bigint): bigint | undefined {
+function expectedOutcomeToken(input: Pick<TradePlanInput["order"], "market" | "outcome">, order: TradePlanOrder, explicit?: string | bigint): bigint | undefined {
   const venue = order.market.includes(":") ? order.market.split(":")[0].toLowerCase() : "polymarket";
   if (!isSellVenue(venue)) {
     if (explicit !== undefined) throw new Error("outcomeTokenId applies only to Polymarket and Predict.fun");
@@ -569,8 +783,8 @@ function expectedOutcomeToken(input: TradePlanInput, order: TradePlanOrder, expl
     if (parsed === undefined || parsed <= 0n || parsed >= UINT256_LIMIT) throw new Error("outcomeTokenId must be a positive uint256");
     return parsed;
   };
-  const requested = input.order.outcome.trim().toLowerCase();
-  const market = input.order.market;
+  const requested = input.outcome.trim().toLowerCase();
+  const market = input.market;
   const outcomes = typeof market === "string" ? undefined : market.outcomes;
   const tokens = outcomes?.filter((outcome) => [outcome.outcome, outcome.normalized_outcome].some((name) => name?.trim().toLowerCase() === requested))
     .map((outcome) => assetId(outcome.token_id)) ?? [];
@@ -579,26 +793,23 @@ function expectedOutcomeToken(input: TradePlanInput, order: TradePlanOrder, expl
   if (outcomes?.length && !tokens.length && explicit === undefined) throw new Error("requested outcome is absent from the market metadata");
   return pinned;
 }
-// Relay's approval proxy, the only contract a funding permit may pay.
-const RELAY_APPROVAL_PROXY = "0x5567954cd026cebfe486062cb75848e0f1c12e58";
 
-/** `value` (a canonical decimal) in base units, rounded up. */
-function units(value: string, decimals: number): bigint {
-  const [whole, frac = ""] = value.split(".");
-  const scaled = BigInt(whole + (frac + "0".repeat(decimals)).slice(0, decimals));
-  return frac.length > decimals && /[1-9]/.test(frac.slice(decimals)) ? scaled + 1n : scaled;
+/** What the server orders for an immediate Polymarket buy: the most shares, at or below `size`, that cost whole cents. */
+function wholeCentSize({ side, timeInForce, price, size }: ApprovedTerms["order"]): string | undefined {
+  if (side !== "buy" || !["FOK", "FAK", "IOC"].includes(timeInForce)) return undefined;
+  // k hundredths of a share at a/scale cost k·a/scale cents, whole when k is a multiple of scale/gcd(a, scale).
+  const scale = 10n ** BigInt((price.split(".")[1] ?? "").length);
+  let [gcd, rest] = [BigInt(price.replace(".", "")), scale];
+  while (rest) [gcd, rest] = [rest, gcd % rest];
+  const step = scale / gcd;
+  const [whole, fraction = ""] = size.split(".");
+  const lots = (BigInt(whole + fraction.slice(0, 2).padEnd(2, "0")) / step) * step;
+  return lots ? `${lots / 100n}.${String(lots % 100n).padStart(2, "0")}`.replace(/\.?0+$/, "") : undefined;
 }
 
-function exactUnits(value: string, decimals: number): bigint | undefined {
-  const fraction = value.split(".")[1] ?? "";
-  return /[1-9]/.test(fraction.slice(decimals)) ? undefined : units(value, decimals);
-}
-
-type Refuse = (why: string) => never;
-
-/** Refuse a prepared plan that is not what was asked for. Throws before signing the plan. */
-function checkPrepared(plan: TradePlan, body: PrepareBody, opts: RunTradePlanOptions, tokenId?: bigint): void {
-  const refuse = (why: string): never => {
+/** Refuse a prepared plan that is not what was approved, before anything is signed. Returns deposits only the caller can vouch for. */
+function checkPrepared(plan: TradePlan, body: ApprovedTerms, opts: SignTradePlanOptions, tokenId?: bigint): BridgeDeposit[] {
+  const refuse: Refuse = (why) => {
     throw new SafetyCheckError(`refusing to sign trade plan ${plan.id}: ${why}`, plan);
   };
   const same = (a: string | undefined | null, b: string | undefined | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
@@ -608,44 +819,48 @@ function checkPrepared(plan: TradePlan, body: PrepareBody, opts: RunTradePlanOpt
 
   const want = body.order;
   const got = plan.order;
+  if (!got || typeof got !== "object") refuse("its order is malformed");
   const venue = want.market.includes(":") ? want.market.split(":")[0].toLowerCase() : "polymarket";
   if (plan.venue !== venue) refuse(`venue changed to ${plan.venue}`);
+  const tradingWallet = typeof plan.tradingWallet === "string" ? plan.tradingWallet.toLowerCase() : "";
+  const allowedTradingWallets = plan.venue === "polymarket" ? [body.wallet, ...depositWalletsOf(body.wallet)] : [body.wallet];
+  if (!allowedTradingWallets.includes(tradingWallet)) refuse("it uses another trading wallet");
   if (!same(got.market, want.market)) refuse(`market changed to ${got.market}`);
   if (got.side !== want.side) refuse(`side changed to ${got.side}`);
   if (got.price !== want.price) refuse(`price changed to ${got.price}`);
-  if (got.size !== want.size) refuse(`size changed to ${got.size}`);
+  if (got.size !== want.size && !(venue === "polymarket" && got.size === wholeCentSize(want))) refuse(`size changed to ${got.size}`);
   if (got.postOnly !== want.postOnly) refuse("postOnly changed");
-  if (got.clientOrderId !== want.clientOrderId) refuse("clientOrderId changed");
-  const outcomeOk = got.outcome.trim().toLowerCase() === want.outcome.trim().toLowerCase() || (plan.venue === "hyperliquid" && /^#\d+$/.test(got.outcome));
+  if (want.clientOrderId !== undefined && got.clientOrderId !== want.clientOrderId) refuse("clientOrderId changed");
+  const outcomeOk = typeof got.outcome === "string" && (got.outcome.trim().toLowerCase() === want.outcome.trim().toLowerCase() || (plan.venue === "hyperliquid" && /^#\d+$/.test(got.outcome)));
   if (!outcomeOk) refuse(`outcome changed to ${got.outcome}`);
   const sessionBound = plan.venue === "predictfun" && want.timeInForce === "GTC" && got.timeInForce === "GTD" && !!got.expiresAt;
   if (got.timeInForce !== want.timeInForce && !sessionBound) refuse(`timeInForce changed to ${got.timeInForce}`);
   if (want.expiresAt) {
-    if (!got.expiresAt || Date.parse(got.expiresAt) > Date.parse(want.expiresAt)) refuse("expiresAt is later than requested");
-  } else if (got.expiresAt && !sessionBound) refuse("an expiry was added");
-  if (Date.parse(plan.tradeSubmitBefore) > Date.parse(body.tradeSubmitBefore)) refuse("tradeSubmitBefore is later than requested");
-  if (!(Date.parse(plan.executeBefore) <= Date.parse(plan.tradeSubmitBefore))) refuse("executeBefore is after tradeSubmitBefore");
+    const gotExp = got.expiresAt ? Date.parse(got.expiresAt) : Number.NaN;
+    if (!(Number.isFinite(gotExp) && gotExp <= Date.parse(want.expiresAt))) refuse("expiresAt is later than requested");
+  } else if (got.expiresAt && (!sessionBound || !Number.isFinite(Date.parse(got.expiresAt)))) refuse("an expiry was added");
+  const tradeSubmitBefore = Date.parse(plan.tradeSubmitBefore);
+  const executeBefore = Date.parse(plan.executeBefore);
+  if (!(Number.isFinite(tradeSubmitBefore) && tradeSubmitBefore <= Date.parse(body.tradeSubmitBefore))) refuse("tradeSubmitBefore is later than requested");
+  if (!(Number.isFinite(executeBefore) && executeBefore <= tradeSubmitBefore)) refuse("executeBefore is after tradeSubmitBefore");
 
   const b = plan.tradeBudget;
   const debit = got.side === "sell" ? checkSellBudget(plan, refuse) : checkBuyBudget(plan, refuse);
   if (opts.maxDebitRaw !== undefined && debit > BigInt(opts.maxDebitRaw)) refuse(`it could debit ${b.maxDebitRaw}, over maxDebitRaw ${String(opts.maxDebitRaw)}`);
 
-  const pf = plan.funding;
-  const rf = body.funding;
-  if (!rf && pf) refuse("it adds funding that was not requested");
-  if (rf && pf) {
-    if (pf.sourceChainId !== rf.sourceChainId || !same(pf.sourceToken, rf.sourceToken)) refuse("funding source changed");
-    if (BigInt(pf.amountInRaw) > BigInt(rf.maxAmountRaw)) refuse("funding exceeds maxAmountRaw");
-    if (BigInt(pf.maxGasCostRaw) > BigInt(rf.maxGasCostRaw) || pf.slippageBps > rf.slippageBps) refuse("funding exceeds the requested limits");
-    if (!same(pf.recipient, plan.tradingWallet) || !same(pf.refundRecipient, body.wallet)) refuse("funding pays or refunds another address");
-  }
-  const deps = (plan.ctfDependencies ?? []).map((d) => d.intent.intentId);
+  if (plan.ctfDependencies !== undefined && !Array.isArray(plan.ctfDependencies)) refuse("its on-chain prerequisites are malformed");
+  const deps = (plan.ctfDependencies ?? []).map((d) => {
+    if (!d?.intent || typeof d.intent.intentId !== "string") refuse("its on-chain prerequisites are malformed");
+    return d.intent.intentId;
+  });
   if (JSON.stringify(deps) !== JSON.stringify(body.ctfDependencies ?? [])) refuse("its on-chain prerequisites differ");
+  if (!Array.isArray(plan.requests)) refuse("its requests are malformed");
 
   // Every request is bound into planHash and the plan authorization; recompute both rather than trust them.
   for (const req of plan.requests) {
     // Only the kinds checked below are ever signed: anything else could be an unrelated permit.
-    if (req.kind !== "signature" || !PLAN_PURPOSES.has(req.purpose)) refuse(`request ${req.id} has unexpected purpose ${String(req.purpose)}`);
+    if (req.kind !== "signature") refuse(`request ${req.id} asks for a ${req.kind}`);
+    if (!PLAN_PURPOSES.has(req.purpose)) refuse(`request ${req.id} has unexpected purpose ${String(req.purpose)}`);
     const signer = req.request.method === "personal_sign" ? req.request.params[1] : req.request.params[0];
     if (!same(req.signer, body.wallet) || !same(String(signer ?? ""), body.wallet)) refuse(`request ${req.id} is for another signer`);
     if (req.externalSubmission) refuse(`request ${req.id} is client-submitted`);
@@ -660,7 +875,13 @@ function checkPrepared(plan: TradePlan, body: PrepareBody, opts: RunTradePlanOpt
     const doc = typedDoc(req.request);
     if (!doc || uintValue(doc.domain?.chainId) === undefined || uintValue(doc.domain?.chainId) !== uintValue(req.chainId)) refuse(`request ${req.id} signs for another chain`);
   }
-  if (tradePlanHash(plan) !== plan.planHash) refuse("its planHash does not match the plan");
+  let computedPlanHash: string | undefined;
+  try {
+    computedPlanHash = tradePlanHash(plan);
+  } catch {
+    refuse("its plan payload is malformed");
+  }
+  if (computedPlanHash !== plan.planHash) refuse("its planHash does not match the plan");
   const consents = plan.requests.filter((r) => r.purpose === "plan");
   const trades = plan.requests.filter((r) => r.purpose === "trade");
   if (consents.length !== 1 || trades.length !== 1) refuse("it needs exactly one plan authorization and one trade");
@@ -672,19 +893,104 @@ function checkPrepared(plan: TradePlan, body: PrepareBody, opts: RunTradePlanOpt
   if (uintValue(consents[0].chainId) !== tradeChain) refuse("the plan authorization signs on another chain");
   if (!sameRequest(consents[0].request, tradePlanAuthorization(plan, tradeChain!))) refuse("its authorization does not name this plan");
   checkTrade(plan, typedDoc(trades[0].request)!, refuse, tokenId);
-  for (const req of plan.requests.filter((r) => r.purpose === "funding")) {
-    if (!pf) refuse("it asks for a funding signature without funding");
-    checkFunding(plan, req, refuse);
+  return checkFunding(plan, body, refuse);
+}
+
+/**
+ * Every source the plan bridges from must be one the caller approved, within its caps, each used once; and its signatures
+ * may only move the quoted amount of that token into the bridge. Both sources go through the same checks.
+ */
+function checkFunding(plan: TradePlan, body: ApprovedTerms, refuse: Refuse): BridgeDeposit[] {
+  const sources = [["funding", plan.funding], ["second_funding", plan.secondFunding]] as const;
+  if (plan.secondFunding && !plan.funding) refuse("it has a second funding source without a first");
+  const unused = [...body.funding];
+  const deposits: BridgeDeposit[] = [];
+  const seenQuotes = new Set<string>();
+  const seenProviderIds = new Set<string>();
+  let arriving = 0n;
+  const planSubmitMs = Date.parse(plan.tradeSubmitBefore);
+  for (const [purpose, f] of sources) {
+    const requests = plan.requests.filter((r) => r.purpose === purpose);
+    if (!f) {
+      if (requests.length) refuse(`it asks for a ${purpose} signature without that funding`);
+      continue;
+    }
+    const at = unused.findIndex((s) => s.sourceChainId === f.sourceChainId && sameHex(s.sourceToken, f.sourceToken));
+    if (at < 0) refuse(`it takes ${purpose} that was not approved, from chain ${f.sourceChainId}`);
+    const [cap] = unused.splice(at, 1);
+    if (typeof f.quoteId !== "string" || !f.quoteId.trim() || seenQuotes.has(f.quoteId)) refuse(`its ${purpose} quoteId is missing or repeated`);
+    if (typeof f.providerRequestId !== "string" || !f.providerRequestId.trim() || seenProviderIds.has(f.providerRequestId.toLowerCase())) {
+      refuse(`its ${purpose} providerRequestId is missing or repeated`);
+    }
+    seenQuotes.add(f.quoteId);
+    seenProviderIds.add(f.providerRequestId.toLowerCase());
+    const amount = rawUint(f.amountInRaw, `${purpose} amountInRaw`, refuse);
+    const maxAmount = BigInt(cap.maxAmountRaw);
+    if (amount <= 0n || amount > maxAmount) refuse(`its ${purpose} exceeds maxAmountRaw`);
+    if (rawUint(f.maxAmountRaw, `${purpose} maxAmountRaw`, refuse) > maxAmount) refuse(`its ${purpose} exceeds maxAmountRaw`);
+    const gasCost = rawUint(f.maxGasCostRaw, `${purpose} maxGasCostRaw`, refuse);
+    if (gasCost > BigInt(cap.maxGasCostRaw) || !Number.isInteger(f.slippageBps) || f.slippageBps < 0 || f.slippageBps > cap.slippageBps) {
+      refuse(`its ${purpose} exceeds the approved limits`);
+    }
+    const pusd = f.sourceChainId === "137" && sameHex(f.sourceToken, PUSD_LOWER);
+    // A failed bridge refunds whoever paid: the wallet, or for pUSD its deposit wallet.
+    const holders = pusd ? depositWalletsOf(body.wallet) : [body.wallet];
+    if (!sameHex(f.recipient, plan.tradingWallet) || !holders.some((h) => sameHex(h, f.refundRecipient))) refuse(`its ${purpose} pays or refunds another address`);
+    let sameDestination = false;
+    try {
+      sameDestination = canonicalJson(f.destination) === canonicalJson(plan.tradeBudget.collateral);
+    } catch {
+      sameDestination = false;
+    }
+    if (!sameDestination) refuse(`its ${purpose} delivers another asset`);
+    const minimumArrival = rawUint(f.minimumArrivalRaw, `${purpose} minimumArrivalRaw`, refuse);
+    const requiredArrival = rawUint(f.requiredArrivalRaw, `${purpose} requiredArrivalRaw`, refuse);
+    if (minimumArrival < requiredArrival) refuse(`its ${purpose} may arrive short`);
+    const fundingSubmitMs = Date.parse(f.fundingSubmitBefore);
+    if (!(Number.isFinite(fundingSubmitMs) && fundingSubmitMs <= planSubmitMs)) refuse(`its ${purpose} may be sent after the trade deadline`);
+    arriving += minimumArrival;
+
+    const check = new BridgeCheck(
+      { wallet: body.wallet, chainId: f.sourceChainId, token: f.sourceToken, allows: (n) => n === amount, until: BigInt(unixSeconds(plan.tradeSubmitBefore)) },
+      (why) => refuse(`${purpose}: ${why}`),
+    );
+    for (const req of requests) {
+      const deposit = check.signature(typedDoc(req.request)!);
+      if (!deposit) continue;
+      if (!sameHex(deposit.from, f.refundRecipient)) refuse(`its ${purpose} refunds a wallet that did not pay`);
+      deposits.push({ ...deposit, providerRequestId: f.providerRequestId });
+    }
+    if (!check.complete()) refuse(`its ${purpose} signatures are incomplete`);
   }
+  // Bridging less than the order needs would leave the money at the venue and place nothing.
+  const credits = (plan.ctfDependencies ?? []).reduce((sum, d) => sum + rawUint(d.anticipatedCreditRaw, "anticipatedCreditRaw", refuse), 0n);
+  const existing = rawUint(plan.tradeBudget.existingSpendableRaw, "existingSpendableRaw", refuse);
+  const maxDebit = rawUint(plan.tradeBudget.maxDebitRaw, "maxDebitRaw", refuse);
+  if (plan.funding && existing + credits + arriving < maxDebit) refuse("its funding does not cover the order");
+  return deposits;
 }
 
 function checkBuyBudget(plan: TradePlan, refuse: Refuse): bigint {
   const b = plan.tradeBudget;
-  const notional = BigInt(b.notionalRaw);
-  const fee = BigInt(b.maxCollateralFeeRaw);
-  const debit = BigInt(b.maxDebitRaw);
-  if (b.minProceedsRaw != null || notional <= 0n || notional + fee > debit || b.maxPlatformFeeBps < 0 || b.maxPlatformFeeBps > 1000) {
+  const collateralOk =
+    plan.venue === "polymarket"
+      ? b?.collateral?.kind === "evm" && b.collateral.chainId === "137" && sameHex(b.collateral.token, PUSD_LOWER) && b.decimals === 6
+      : plan.venue === "predictfun"
+        ? b?.collateral?.kind === "evm" && b.collateral.chainId === "56" && sameHex(b.collateral.token, BNB_USDT) && b.decimals === 18
+        : plan.venue === "hyperliquid"
+          ? b?.collateral?.kind === "hypercore" && (b.collateral.environment === "mainnet" || b.collateral.environment === "testnet") && b.collateral.ledger === "spot" && b.collateral.token === "USDC" && b.decimals === 6
+          : false;
+  if (!collateralOk) refuse("its buy collateral is inconsistent with the venue");
+  const notional = rawUint(b.notionalRaw, "notionalRaw", refuse);
+  const fee = rawUint(b.maxCollateralFeeRaw, "maxCollateralFeeRaw", refuse);
+  const debit = rawUint(b.maxDebitRaw, "maxDebitRaw", refuse);
+  rawUint(b.existingSpendableRaw, "existingSpendableRaw", refuse);
+  if (b.minProceedsRaw != null || notional <= 0n || notional + fee !== debit || !Number.isInteger(b.maxPlatformFeeBps) || b.maxPlatformFeeBps < 0 || b.maxPlatformFeeBps > 1000) {
     refuse("its budget is inconsistent");
+  }
+  const partnerFee = b.partnerFee?.maxBps;
+  if (partnerFee !== undefined && (!Number.isInteger(partnerFee) || partnerFee < 0 || partnerFee > b.maxPlatformFeeBps)) {
+    refuse("its partner fee exceeds the platform fee ceiling");
   }
   if (notional > units(mulDecimal(plan.order.price, plan.order.size), b.decimals)) refuse("its notional exceeds price times size");
   return debit;
@@ -695,7 +1001,7 @@ function checkSellBudget(plan: TradePlan, refuse: Refuse): bigint {
   if (!isSellVenue(venue)) return refuse("its venue does not support sell plans");
   const decimals = SHARE_DECIMALS[venue];
   const chainId = venue === "polymarket" ? "137" : "56";
-  const collateral = venue === "polymarket" ? PUSD_LOWER : PREDICTFUN_USDT;
+  const collateral = venue === "polymarket" ? PUSD_LOWER : BNB_USDT;
   const notional = exactUnits(order.size, decimals);
   const proceeds = exactUnits(mulDecimal(order.price, order.size), decimals);
   if (b?.collateral?.kind !== "evm" || b.collateral.chainId !== chainId || !sameHex(b.collateral.token, collateral) || b.decimals !== decimals) {
@@ -719,11 +1025,14 @@ function checkSellBudget(plan: TradePlan, refuse: Refuse): bigint {
 function checkTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, tokenId?: bigint): void {
   const o = plan.order;
   const m = doc.message ?? {};
+  const domain = doc.domain ?? {};
   if (o.side === "sell") return checkSellTrade(plan, doc, refuse, tokenId);
   if (plan.venue === "hyperliquid") {
     const ok =
       doc.primaryType === "PlaceOrder" &&
-      doc.domain?.name === "Kairos" &&
+      isHyperliquidOrder(doc, o.timeInForce, o.expiresAt ? uintValue(unixSeconds(o.expiresAt)) : undefined) &&
+      domain.name === "Kairos" &&
+      domain.version === "1" &&
       sameHex(m.wallet, plan.wallet) &&
       typeof m.market === "string" &&
       m.market.toLowerCase() === o.market.toLowerCase() &&
@@ -738,111 +1047,110 @@ function checkTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, tokenId?: bi
     if (!ok) refuse("the trade signs a different order");
     return;
   }
-  const order = (plan.venue === "polymarket" ? m.contents : m) as Record<string, unknown> | undefined;
-  const makers = plan.venue === "polymarket" ? [plan.tradingWallet] : [plan.wallet, plan.tradingWallet];
-  const exchange = String(doc.domain?.verifyingContract).toLowerCase();
-  const isPolymarketExchange = POLYMARKET_EXCHANGES.includes(exchange) || (exchange === EXCHANGE_V3_LOWER && doc.domain?.version === "3");
-  const wrapped = plan.venue !== "polymarket" ||
-    (doc.primaryType === "TypedDataSign" && m.name === "DepositWallet" && uintValue(m.chainId) === 137n && sameHex(m.verifyingContract, plan.tradingWallet) && isPolymarketExchange);
+  const exchange = String(domain.verifyingContract ?? "").toLowerCase();
+  const notional = rawUint(plan.tradeBudget.notionalRaw, "notionalRaw", refuse);
+  const shares = units(o.size, SHARE_DECIMALS[plan.venue]);
+
+  if (plan.venue === "polymarket") {
+    const direct = sameHex(plan.tradingWallet, plan.wallet);
+    const order = (direct ? m : m.contents) as Record<string, unknown> | undefined;
+    const asset = uintValue(order?.tokenId);
+    const envelopeOk = direct
+      ? doc.primaryType === "Order" && sameTypes(doc, POLYMARKET_DIRECT_ORDER_TYPES) && uintValue(order?.signatureType) === 0n
+      : doc.primaryType === "TypedDataSign" && sameTypes(doc, POLYMARKET_DEPOSIT_ORDER_TYPES) &&
+        m.name === "DepositWallet" && m.version === "1" && uintValue(m.chainId) === 137n &&
+        sameHex(m.verifyingContract, plan.tradingWallet) && sameHex(m.salt, ZERO_BYTES32) && uintValue(order?.signatureType) === 3n;
+    const ok =
+      envelopeOk &&
+      domain.name === "Polymarket CTF Exchange" &&
+      isKnownPolymarketExchange(exchange, domain.version) &&
+      !!order &&
+      asset !== undefined && asset > 0n && asset < UINT256_LIMIT &&
+      (tokenId === undefined || asset === tokenId) &&
+      sameHex(order.maker, plan.tradingWallet) &&
+      sameHex(order.signer, plan.tradingWallet) &&
+      uintValue(order.side) === 0n &&
+      uintValue(order.takerAmount) === shares &&
+      uintValue(order.makerAmount) === notional;
+    if (!ok) refuse("the trade signs a different order");
+    return;
+  }
+
+  const asset = uintValue(m.tokenId);
+  const fee = uintValue(m.feeRateBps);
+  const expiration = uintValue(m.expiration);
   const ok =
-    wrapped &&
-    (plan.venue === "polymarket" || doc.primaryType === "Order") &&
-    !!order &&
-    makers.some((a) => sameHex(order.maker, a)) &&
-    [plan.wallet, plan.tradingWallet].some((a) => sameHex(order.signer, a)) &&
-    uintValue(order.side) === 0n &&
-    (tokenId === undefined || uintValue(order.tokenId) === tokenId) &&
-    uintValue(order.takerAmount) === units(o.size, SHARE_DECIMALS[plan.venue]) &&
-    uintValue(order.makerAmount) === BigInt(plan.tradeBudget.notionalRaw) &&
-    (order.taker === undefined || uintValue(order.taker) === 0n) &&
-    (!o.expiresAt || order.expiration === undefined || uintValue(order.expiration) === BigInt(unixSeconds(o.expiresAt)));
+    doc.primaryType === "Order" &&
+    sameTypes(doc, PREDICTFUN_ORDER_TYPES) &&
+    domain.name === "predict.fun CTF Exchange" &&
+    domain.version === "1" &&
+    PREDICTFUN_EXCHANGES.includes(exchange) &&
+    asset !== undefined && asset > 0n && asset < UINT256_LIMIT &&
+    (tokenId === undefined || asset === tokenId) &&
+    sameHex(m.maker, plan.wallet) &&
+    sameHex(m.signer, plan.wallet) &&
+    uintValue(m.taker) === 0n &&
+    uintValue(m.signatureType) === 0n &&
+    uintValue(m.side) === 0n &&
+    uintValue(m.takerAmount) === shares &&
+    uintValue(m.makerAmount) === notional &&
+    fee !== undefined && fee <= 10000n &&
+    expiration !== undefined &&
+    (o.expiresAt === undefined || expiration === BigInt(unixSeconds(o.expiresAt)));
   if (!ok) refuse("the trade signs a different order");
 }
 
 function checkSellTrade(plan: TradePlan, doc: TypedDoc, refuse: Refuse, expectedToken?: bigint): void {
   const { order: o, tradeBudget: b, venue } = plan;
   if (!isSellVenue(venue)) return refuse("its venue does not support sell plans");
-  const expectedTypes = Object.fromEntries(Object.entries(SELL_TYPES[venue]).map(([name, fields]) => [
-    name, fields.map(([name, type]) => ({ name, type })),
-  ]));
-  if (!doc.types || canonicalJson(doc.types) !== canonicalJson(expectedTypes)) refuse("the sell uses an unexpected signed order structure");
   const m = doc.message ?? {};
   const domain = doc.domain ?? {};
-  const exchange = String(domain.verifyingContract).toLowerCase();
-  const order = (venue === "polymarket" ? m.contents : m) as Record<string, unknown> | undefined;
-  if (!order) return refuse("the sell has no signed order");
-  const asset = uintValue(order.tokenId);
-  const owner = venue === "polymarket" ? plan.tradingWallet : plan.wallet;
-  if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || (expectedToken !== undefined && asset !== expectedToken) ||
-    !sameHex(order.maker, owner) || !sameHex(order.signer, owner) || uintValue(order.side) !== 1n ||
-    uintValue(order.makerAmount) !== BigInt(b.notionalRaw) || uintValue(order.takerAmount) !== BigInt(b.minProceedsRaw!)) {
-    refuse("the trade signs a different sell order or outcome token");
-  }
+  const exchange = String(domain.verifyingContract ?? "").toLowerCase();
 
   if (venue === "polymarket") {
-    const knownExchange = domain.version === "3" ? exchange === EXCHANGE_V3_LOWER :
-      domain.version === "2" && (exchange === CTF_EXCHANGE_V2_LOWER || exchange === NEG_RISK_CTF_EXCHANGE_V2_LOWER);
-    if (doc.primaryType !== "TypedDataSign" || domain.name !== "Polymarket CTF Exchange" || !knownExchange ||
-      m.name !== "DepositWallet" || m.version !== "1" || uintValue(m.chainId) !== 137n ||
-      !sameHex(m.verifyingContract, owner) || !sameHex(m.salt, ZERO_BYTES32) || uintValue(order.signatureType) !== 3n) {
-      refuse("the sell does not authorize this Polymarket deposit wallet and exchange");
+    const direct = sameHex(plan.tradingWallet, plan.wallet);
+    if (!sameTypes(doc, direct ? POLYMARKET_DIRECT_ORDER_TYPES : POLYMARKET_DEPOSIT_ORDER_TYPES)) {
+      refuse("the sell uses an unexpected signed order structure");
+    }
+    const order = (direct ? m : m.contents) as Record<string, unknown> | undefined;
+    if (!order) return refuse("the sell has no signed order");
+    const asset = uintValue(order.tokenId);
+    const owner = plan.tradingWallet;
+    if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || (expectedToken !== undefined && asset !== expectedToken) ||
+      !sameHex(order.maker, owner) || !sameHex(order.signer, owner) || uintValue(order.side) !== 1n ||
+      uintValue(order.makerAmount) !== BigInt(b.notionalRaw) || uintValue(order.takerAmount) !== BigInt(b.minProceedsRaw!)) {
+      refuse("the trade signs a different sell order or outcome token");
+    }
+    const envelopeOk = direct
+      ? doc.primaryType === "Order" && uintValue(order.signatureType) === 0n
+      : doc.primaryType === "TypedDataSign" && m.name === "DepositWallet" && m.version === "1" &&
+        uintValue(m.chainId) === 137n && sameHex(m.verifyingContract, owner) && sameHex(m.salt, ZERO_BYTES32) &&
+        uintValue(order.signatureType) === 3n;
+    if (!envelopeOk || domain.name !== "Polymarket CTF Exchange" || !isKnownPolymarketExchange(exchange, domain.version)) {
+      refuse("the sell does not authorize this Polymarket wallet and exchange");
     }
     return;
   }
 
-  const fee = uintValue(order.feeRateBps);
-  const expiration = uintValue(order.expiration);
+  if (!sameTypes(doc, PREDICTFUN_ORDER_TYPES)) refuse("the sell uses an unexpected signed order structure");
+  const asset = uintValue(m.tokenId);
+  if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || (expectedToken !== undefined && asset !== expectedToken) ||
+    !sameHex(m.maker, plan.wallet) || !sameHex(m.signer, plan.wallet) || uintValue(m.side) !== 1n ||
+    uintValue(m.makerAmount) !== BigInt(b.notionalRaw) || uintValue(m.takerAmount) !== BigInt(b.minProceedsRaw!)) {
+    refuse("the trade signs a different sell order or outcome token");
+  }
+  const fee = uintValue(m.feeRateBps);
+  const expiration = uintValue(m.expiration);
   if (doc.primaryType !== "Order" || domain.name !== "predict.fun CTF Exchange" || domain.version !== "1" ||
-    !PREDICTFUN_EXCHANGES.includes(exchange) || uintValue(order.signatureType) !== 0n || uintValue(order.taker) !== 0n ||
+    !PREDICTFUN_EXCHANGES.includes(exchange) || uintValue(m.signatureType) !== 0n || uintValue(m.taker) !== 0n ||
     !sameHex(plan.tradingWallet, plan.wallet) || fee === undefined || fee > 10000n || expiration === undefined ||
     (o.expiresAt !== undefined && expiration !== uintValue(unixSeconds(o.expiresAt)))) {
     refuse("the sell does not authorize this Predict.fun wallet and exchange");
   }
 }
 
-/** A funding signature may move only the quoted amount of the source token, from the wallet, to the bridge. */
-function checkFunding(plan: TradePlan, req: TradePlanWalletRequest, refuse: (why: string) => never): void {
-  const f = plan.funding!;
-  const doc = typedDoc(req.request)!;
-  const m = doc.message ?? {};
-  const chain = BigInt(f.sourceChainId);
-  const amount = BigInt(f.amountInRaw);
-  const until = BigInt(unixSeconds(plan.tradeSubmitBefore));
-  const before = (v: unknown) => {
-    const t = uintValue(v);
-    return t !== undefined && t <= until;
-  };
-  if (uintValue(req.chainId) !== chain || uintValue(doc.domain?.chainId) !== chain) refuse(`funding request ${req.id} signs on another chain`);
-  if (doc.primaryType === "ReceiveWithAuthorization") {
-    const ok =
-      sameHex(doc.domain?.verifyingContract, f.sourceToken) &&
-      sameHex(m.from, plan.wallet) &&
-      sameHex(m.to, RELAY_APPROVAL_PROXY) &&
-      uintValue(m.value) === amount &&
-      before(m.validBefore);
-    if (!ok) refuse(`funding request ${req.id} moves something else`);
-    return;
-  }
-  if (doc.primaryType === "MulticallAuthorization") {
-    const funding = Array.isArray(m.funding) && m.funding.length === 1 ? (m.funding[0] as Record<string, unknown>) : undefined;
-    const ok =
-      sameHex(doc.domain?.verifyingContract, RELAY_APPROVAL_PROXY) &&
-      sameHex(m.from, plan.wallet) &&
-      sameHex(m.refundTo, plan.wallet) &&
-      uintValue(m.msgValue) === 0n &&
-      !!funding &&
-      sameHex(funding.token, f.sourceToken) &&
-      sameHex(funding.from, plan.wallet) &&
-      uintValue(funding.value) === amount &&
-      before(funding.validBefore);
-    if (!ok) refuse(`funding request ${req.id} moves something else`);
-    return;
-  }
-  refuse(`funding request ${req.id} signs an unknown ${String(doc.primaryType)}`);
-}
-
 /** Exact product of two canonical decimals, as a decimal string. */
-function mulDecimal(a: string, b: string): string {
+export function mulDecimal(a: string, b: string): string {
   const scale = (s: string) => (s.split(".")[1] ?? "").length;
   const digits = (BigInt(a.replace(".", "")) * BigInt(b.replace(".", ""))).toString();
   const n = scale(a) + scale(b);

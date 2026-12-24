@@ -1,6 +1,6 @@
 # Perpetuals & Regional Routing
 
-`sdk.perps` supports three venues:
+`sdk.perps` targets production (`https://execution.kairos.trade`, `https://md.kairos.trade`, `https://data.kairos.trade`) by default and supports three venues:
 - `hyperliquid_perps`
 - `polymarket_perps`
 - `kalshi_margin`
@@ -8,14 +8,14 @@
 ## Public Market Data (`sdk.perps.markets`)
 
 No API key is required for:
-- `venues()`, `instruments({ venue })`
+- `venues()`, `instruments({ venue })`, `instrumentMatches()`
 - `snapshot(venue, instrument, { depth })`, `currentFunding(venue, instrument)`
 - `trades`, `allTrades`, `candles`, `funding`, `state`, `liquidations`
 
 ## Authenticated Execution (`sdk.perps`)
 
 Requires an API key (`{ apiKey: { clientId, apiKey, apiSecret } }`):
-- Reads: `account`, `positions`, `orders`, `order`, `fills`, `fillHistory`, `orderHistory`, `allFills`, `allOrders`, `fundingPayments`, `kalshiAccounts`, `instrumentRules`, `leverage`
+- Reads (`trade:read` scope): `account`, `positions`, `orders`, `order`, `fills`, `fillHistory`, `orderHistory`, `allFills`, `allOrders`, `fundingPayments`, `kalshiAccounts`, `routeQuote`, `instrumentRules`, `leverage`
 - Writes (`trade:execute` scope): `placeOrder`, `cancelOrder`, `cancelAll`, `reconcile`
 
 Always generate a unique `client_order_id` with `newClientOrderId()` so retries are idempotent.
