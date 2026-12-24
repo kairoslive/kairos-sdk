@@ -9,7 +9,7 @@
 - `FeeSettlementRequiredError.assetKey`, `owedRaw` and `thresholdRaw` can be undefined: some partners are billed one USD total, reported as `unifiedOwedMicroUsd` and `thresholdMicroUsd`.
 - `FeeSettlement.venue` can be null, and `refunded` is a new final status.
 - The exported `WalletContext` type has a new `loginRequest` member.
-- `DataPaths` no longer has the four `/txodds/fixtures*` paths, which the Data API stopped serving. For sports data use `sdk.data.sportsResources` or the `sports.*` stream topics.
+- `DataPaths` no longer has four sports fixture paths that are not part of the published API. Use `sdk.data.sportsResources` or the `sports.*` stream topics.
 
 ### Added
 
