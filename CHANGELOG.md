@@ -20,6 +20,8 @@
 - Tempo USDC.e as a funding source: `wallet.status(wallet, { include: "tempo" })`, `wallet.approveTempo` and `TempoApprovalRequiredError`.
 - `wallet.routedOrder` sells as well as buys, and takes `limitPrice`, `postOnly`, `expiresAt`, `GTC` and `GTD`. `wallet.routeQuote` prices the same input without placing anything.
 - `wallet.tradePlans.prepareRouted` and `runPrepared`: a routed buy whose plans can each bridge from up to two sources.
+- Kalshi on `/v3`: `kalshiSigner` signs orders, cancels and routed legs with your own Kalshi trading key, and `wallet.setup` takes `kalshi: { tradingKeyId, publicKeyPem }`. Adds `KalshiSignRequest`, and `Venue` includes `"kalshi"`.
+- `onchain.redeem` works on Polymarket V1 markets. It redeems the whole position, and checks that only this market's tokens move.
 - `wallet.orderRecovery` and `orderRecoveryPage`: every Polymarket order and fill recorded in a past window.
 - `fees.settle` pays a USD fee total on a chosen rail (`{ rail }`), with an optional `maxUsd`.
 - `sdk.execution.collateral` (`CollateralClient`): `rails`, `quote`, `open`, `list` and `get` for moves between your account's venues. `open` needs an idempotency key that you keep. Adds `newCollateralIdempotencyKey`, `isCollateralMoveFinal` and `matchesCollateralIdempotencyKey`.
@@ -43,7 +45,7 @@
 - Trade plan funding permits are refused unless they are tied to a deposit credited to the wallet.
 - Trade plans, moves, fee payments and on-chain intents check more of what the wallet signs: exact typed data, the wallet's own deposit address, venue contracts, deadlines and gas.
 - `tradePlans.run` accepts an immediate Polymarket buy whose size the server cut to whole cents.
-- `onchain.split` works when the wallet has already approved pUSD.
+- `onchain.split` works when the wallet has already approved pUSD, and on neg-risk and V2 markets, where the first split sets an unlimited approval. It is accepted only for the two Polymarket contracts that trading needs it for.
 - `KairosError.outcomeUnknown` is true for `MOVE_OUTCOME_UNKNOWN`, `SUBMISSION_OUTCOME_UNKNOWN` and `OUTCOME_UNKNOWN`.
 - Sponsored gas with Privy: the README example passed `value` as a hex string, which Privy's `sendTransaction` reads as text (`"0x0"` became `0x307830` wei), so every sponsored call reverted. The example now passes a bigint. In an approvals batch, a call the sponsor refuses for arriving too fast (HTTP `429`, `too_many_requests`) is asked again after a wait instead of failing the step, so Predict.fun's 12 approvals get through Privy's rate limit. A single transaction is never repeated.
 - Embedded wallets such as Privy's: a wallet that refuses to switch to a chain its app has not configured (EIP-1193 `4901`) still answers signature-only steps, since each signature names its own chain. The SDK then switches the wallet back to the chain it was on. Transactions still need the switch, and a user who declines the switch is never asked to sign.

@@ -186,6 +186,38 @@ Store the grant with the user it belongs to, and never let a client choose which
 
 The wallet can review and end access itself, with no API key or login: `grants.list(wallet)`, `grants.reduce(wallet, id, { scopes, expiresAt })` and `grants.revoke(wallet, id)`.
 
+## Kalshi
+
+Kalshi orders and cancels are signed with a Kalshi trading key, not by the wallet. The key stays with you: pass a function that signs with it. Kairos must first have your partner's read-only Kalshi key.
+
+```ts
+import { constants, sign } from "node:crypto";
+
+const kairos = createKairos({
+  wallet: {
+    baseUrl, partnerId, provider,
+    // An RSA key. For Ed25519: sign(null, Buffer.from(message), key).toString("base64").
+    kalshiSigner: ({ message }) => sign("sha256", Buffer.from(message), {
+      key, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: 32,
+    }).toString("base64"),
+  },
+});
+await kairos.wallet.setup(wallet, { venues: ["kalshi"], kalshi: { tradingKeyId, publicKeyPem } });
+await kairos.wallet.order(wallet, { market: "kalshi:KXBTCD-26DEC3117-T100000", outcome: "Yes", side: "buy", price: "0.40", size: "5" });
+```
+
+- The SDK builds `message` itself, and only for placing or cancelling orders. Any other Kalshi call is refused.
+- Kalshi's signature covers the time, method and path, not the order. For about 25 seconds it would authorize any order on that key. `body` shows what Kairos says it will send, so you can check or log it, but it is not proof. Use a key whose account holds only what you mean to trade.
+- Keep the clock of the machine that signs within 25 seconds of the real time.
+- Without `kalshiSigner`, a routed order that includes Kalshi is refused before the first signature.
+
+## Split, merge and redeem
+
+`onchain.split`, `merge` and `redeem` work on Polymarket positions without gas. Before signing, the SDK checks that the batch does only that, on that market, for that amount.
+
+- **Splits** may include an unlimited pUSD approval, but only for the two Polymarket contracts that trading needs it for. Any other approval must be for exactly the amount.
+- **Redeeming a V1 market** (a condition id that does not end in `00`) settles the whole position. `amountRaw` must be the full balance of the winning outcome, and any tokens of the other outcome are burned with it. The SDK derives both token ids from the condition id, so tokens of another market cannot be moved.
+
 ## Reconcile after an outage
 
 `orderRecovery(wallet, { from, until })` returns every Polymarket order and fill recorded in a past window of up to 24 hours, from one consistent snapshot. A fill's `fillId` equals `data.id` of its `trade.executed` webhook, so you can skip the ones you already have. Fills can be recorded late: ask for the same window again to find them. A window with more than 1,000 records answers `409`; use a shorter one.

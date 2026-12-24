@@ -23,8 +23,10 @@ async function route(order: RoutedOrderInput, plan: Record<string, any>, customR
     (c) => (c.path === "/v3/actions" ? [200, step({ type: "routed_order", status: "needs_signature", request: req, route: plan, ...meta })] : [200, step({ type: "routed_order", status: "done", result: { legs: [] } })]),
   ]);
   const wallet = fakeWallet();
-  const error = await client(impl, wallet.provider).routedOrder(WALLET, order).then(() => undefined, (e: unknown) => e);
-  return { error, signed: wallet.methods().length > 0, calls };
+  let keyed = 0;
+  const kalshiSigner = () => (keyed++, "c2ln");
+  const error = await client(impl, wallet.provider, { kalshiSigner }).routedOrder(WALLET, order).then(() => undefined, (e: unknown) => e);
+  return { error, signed: wallet.methods().length + keyed > 0, calls };
 }
 
 const GTD: RoutedOrderInput = { market: "polymarket:0xabc", outcome: "Yes", size: "25", limitPrice: 0.55, timeInForce: "GTD", expiresAt: 1900000000 };

@@ -106,6 +106,7 @@ export {
   type StepType,
   type TimeInForce,
   type WalletClientOptions,
+  type KalshiSignRequest,
   type WalletOrder,
   type WalletPosition,
   type WalletPositions,

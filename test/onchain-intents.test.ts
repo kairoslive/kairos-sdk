@@ -5,6 +5,7 @@ import { SafetyCheckError, WalletClient, type OnchainCall, type OnchainIntentTer
 import { intentConsentRequest, intentNativeRequest } from "../src/onchain-intents.ts";
 import { depositWalletsOf } from "../src/bridge-checks.ts";
 import { valueHash } from "../src/common.ts";
+import { ctfPositionId } from "../src/ctf-positions.ts";
 import { keccak256, toHex, utf8 } from "../src/signing/keccak.ts";
 import { CHECKSUMMED, TOKEN, fakeFetch, fakeWallet, loginRoutes, type Call } from "./helpers.ts";
 
@@ -259,5 +260,96 @@ test("onchain: refuses unowned deposit wallet from status, bad nonce, wrong chai
     await assert.rejects(onchainWith(impl, wallet.provider).split(CHECKSUMMED, CONDITION, 1_000_000n, { account: DEPOSIT }), SafetyCheckError, what);
     assert.ok(!wallet.methods().includes("eth_signTypedData_v4"), what);
     assert.ok(!calls.some((c) => c.path.endsWith("/execute")), what);
+  }
+});
+
+// Two live Polymarket V1 markets and the token ids Polymarket publishes for them.
+const V1 = [
+  { name: "standard", adapter: ADAPTER, collateral: "0x2791bca1f2de4661ed88a30c99a7a9449aa84174", condition: "0x6176cc868c8893cf431ae1e8103d4d4c1fcfcf239c3b3415b672151337125884", ids: [53233529358602879115478722993262404502732073224174276202211965211706009589067n, 76350537296247188972152277947349396667408693228883257954471424426267688952517n] },
+  { name: "neg-risk", adapter: "0xada2005600dec949baf300f4c6120000bdb6eaab", collateral: "0x3a3bd7bb9528e159577f7c2e685cc81a765002e2", condition: "0x50ba3b2af740147e567c7f30a03e47fd7ecb3349ad074d6474f69a4bb78cca37", ids: [115485050905874461220249308404072778478835015611003953366814384952159981969953n, 57722603281378748009838406244351716042300145150280739089166919058703400500647n] },
+];
+
+test("ctfPositionId: derives the token ids Polymarket publishes", () => {
+  for (const m of V1) assert.deepEqual([ctfPositionId(m.collateral, m.condition, 0), ctfPositionId(m.collateral, m.condition, 1)], m.ids, m.name);
+});
+
+/** The server's V1 redemption: approve the adapter, move the exact balances to it, redeem. */
+function v1Redeem(v: OnchainIntentView, m: (typeof V1)[number], balances: [bigint, bigint], ids = m.ids): void {
+  const call = (target: string, data: string) => ({ target, value: "0", data });
+  const t = v.intent.terms;
+  t.market = `polymarket:${m.condition}`;
+  t.batch.calls = [
+    call(CTF, sel("setApprovalForAll(address,bool)") + w(m.adapter) + w(1n)),
+    call(CTF, sel("safeBatchTransferFrom(address,address,uint256[],uint256[],bytes)") + [D, m.adapter, 160n, 256n, 352n, 2n, ids[0], ids[1], 2n, balances[0], balances[1], 0n].map(w).join("")),
+    call(m.adapter, sel("redeemPositions(address,bytes32,bytes32,uint256[])") + [PUSD, 0n, m.condition, 128n, 2n, 1n, 2n].map(w).join("")),
+  ];
+  t.effects = [
+    { token: { kind: "erc20", contract: PUSD }, direction: "credit", amountRaw: "1000000" },
+    ...ids.map((id, i) => ({ token: { kind: "erc1155" as const, contract: CTF, tokenId: id.toString() }, direction: "debit" as const, amountRaw: balances[i].toString() })).filter((e) => e.amountRaw !== "0"),
+  ];
+}
+
+test("onchain.redeem: a V1 market redeems its whole position, both outcomes included", async () => {
+  for (const m of V1) {
+    for (const balances of [[1000000n, 0n], [1000000n, 250000n]] as [bigint, bigint][]) {
+      const { impl } = intentServer((v) => v1Redeem(v, m, balances));
+      const view = await onchainWith(impl, signer().provider).redeem(CHECKSUMMED, m.condition, "1000000", { outcome: 0, account: DEPOSIT });
+      assert.equal(view.intent.status, "confirmed", `${m.name} ${balances}`);
+    }
+  }
+});
+
+test("onchain.redeem: refuses a V1 batch that moves, approves or pays anything else", async () => {
+  const [m, other] = V1;
+  const good: [bigint, bigint] = [1000000n, 250000n];
+  const swap = (v: OnchainIntentView, i: number, from: string, to: string) => {
+    const c = v.intent.terms.batch.calls[i];
+    assert.ok(c.data.includes(from));
+    c.data = c.data.replace(from, to);
+  };
+  const evil = "00000000000000000000000000000000000000ee";
+  const cases: [string, (v: OnchainIntentView) => void][] = [
+    ["another market's tokens", (v) => v1Redeem(v, m, good, other.ids)],
+    ["tokens to another address", (v) => (v1Redeem(v, m, good), swap(v, 1, w(m.adapter), w(evil)))],
+    ["tokens from another account", (v) => (v1Redeem(v, m, good), swap(v, 1, w(D), w(evil)))],
+    ["another operator", (v) => (v1Redeem(v, m, good), swap(v, 0, w(m.adapter), w(evil)))],
+    ["another adapter", (v) => (v1Redeem(v, m, good), (v.intent.terms.batch.calls[2].target = "0x" + evil))],
+    ["another condition", (v) => (v1Redeem(v, m, good), swap(v, 2, w(m.condition), w(other.condition)))],
+    ["another amount", (v) => v1Redeem(v, m, [2000000n, 0n])],
+    ["trailing calldata", (v) => (v1Redeem(v, m, good), (v.intent.terms.batch.calls[1].data += "00"))],
+    ["a fourth call", (v) => (v1Redeem(v, m, good), v.intent.terms.batch.calls.push(v.intent.terms.batch.calls[0]))],
+    ["native coin", (v) => (v1Redeem(v, m, good), (v.intent.terms.batch.calls[2].value = "1"))],
+    ["an unnamed debit", (v) => (v1Redeem(v, m, good), v.intent.terms.effects.pop())],
+    ["a false debit", (v) => (v1Redeem(v, m, good), (v.intent.terms.effects[2].amountRaw = "1"))],
+  ];
+  for (const [what, edit] of cases) {
+    const { impl } = intentServer(edit);
+    const wallet = signer();
+    await assert.rejects(onchainWith(impl, wallet.provider).redeem(CHECKSUMMED, m.condition, "1000000", { outcome: 0, account: DEPOSIT }), SafetyCheckError, what);
+    assert.ok(!wallet.methods().includes("eth_signTypedData_v4"), `${what}: nothing signed`);
+  }
+});
+
+test("onchain.split: an unlimited pUSD approval is signed only for the two contracts trading needs it for", async () => {
+  const MAX = 2n ** 256n - 1n;
+  const NEG = V1[1].adapter;
+  const router = (amount: bigint) => ({ target: ROUTER, value: "0", data: sel("split(bytes31,uint256)") + w(CONDITION) + w(amount) });
+  const through = (target: string) => (v: OnchainIntentView) => {
+    const op = target === ROUTER ? router(1000000n) : { ...callsFor("split", 1000000n)[1], target };
+    v.intent.terms.batch.calls = [{ target: PUSD, value: "0", data: sel("approve(address,uint256)") + w(target) + w(MAX) }, op];
+  };
+  for (const target of [NEG, ROUTER]) {
+    const { impl } = intentServer(through(target));
+    assert.equal((await onchainWith(impl, signer().provider).split(CHECKSUMMED, CONDITION, 1_000_000n, { account: DEPOSIT })).intent.status, "confirmed", target);
+  }
+  const refused: [string, (v: OnchainIntentView) => void][] = [
+    ["the standard adapter", through(ADAPTER)],
+    ["another spender", (v) => (through(NEG)(v), (v.intent.terms.batch.calls[0].data = sel("approve(address,uint256)") + w("0x" + "ee".repeat(20)) + w(MAX)))],
+    ["more than asked but not unlimited", (v) => (through(NEG)(v), (v.intent.terms.batch.calls[0].data = sel("approve(address,uint256)") + w(NEG) + w(MAX - 1n)))],
+    ["another token", (v) => (through(NEG)(v), (v.intent.terms.batch.calls[0].target = "0x2791bca1f2de4661ed88a30c99a7a9449aa84174"))],
+  ];
+  for (const [what, edit] of refused) {
+    const { impl } = intentServer(edit);
+    await assert.rejects(onchainWith(impl, signer().provider).split(CHECKSUMMED, CONDITION, 1_000_000n, { account: DEPOSIT }), SafetyCheckError, what);
   }
 });

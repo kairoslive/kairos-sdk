@@ -255,6 +255,7 @@ test("[coverage] every generated OpenAPI operation, public SDK method, and unit-
     "regionalClient",
     "grantFor",
     "sponsored",
+    "kalshiAnswer",
     "history",
     "allFunding",
     "allCandles",

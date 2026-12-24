@@ -35,6 +35,9 @@ import {
 import { BNB_USDT, BridgeCheck, HYPERCORE_USDC, depositWalletsOf, type ApproveDeposit, type BridgeDeposit, type Refuse } from "./bridge-checks.ts";
 import { CONTRACT_DOMAIN as EIP712_DOMAIN, sameTypes, type TypeTable } from "./typed-data.ts";
 import type { RoutePlan, Side, TimeInForce, Venue, WalletContext } from "./wallets.ts";
+
+/** Kalshi has no trade plans. */
+type PlanVenue = Exclude<Venue, "kalshi">;
 import {
   CTF_EXCHANGE_V2_LOWER,
   EXCHANGE_V3_LOWER,
@@ -270,7 +273,7 @@ export interface TradePlan {
   interactionMode: "single_batch" | "allow_followup";
   submission: { funding: "kairos" | "client"; trade: "kairos"; gas?: "wallet" | "sponsored" };
   status: TradePlanStatus;
-  venue: Venue;
+  venue: PlanVenue;
   /** Opaque signed identifier. */
   tradeExecutionRegion: string;
   /** The order as it will be placed; check it before signing (`run` does). */
@@ -704,7 +707,7 @@ export function tradePlanAuthorization(plan: TradePlan, chainId: bigint): Eip119
 }
 
 const PLAN_PURPOSES = new Set(["plan", "trade", "funding", "second_funding"]);
-const VENUE_CHAINS: Record<Venue, readonly bigint[]> = { polymarket: [137n], predictfun: [56n], hyperliquid: [42161n, 421614n] };
+const VENUE_CHAINS: Record<PlanVenue, readonly bigint[]> = { polymarket: [137n], predictfun: [56n], hyperliquid: [42161n, 421614n] };
 const SHARE_DECIMALS = { polymarket: 6, predictfun: 18 } as const;
 type SellVenue = keyof typeof SHARE_DECIMALS;
 export const PREDICTFUN_EXCHANGES = [

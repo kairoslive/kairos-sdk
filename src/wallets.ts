@@ -32,7 +32,7 @@ export { marketRef, type Eip1193Provider, type Eip1193Request, type MarketRef, t
 export type Side = "buy" | "sell";
 export type TimeInForce = "GTC" | "GTD" | "FOK" | "FAK" | "IOC";
 
-export type Venue = "polymarket" | "predictfun" | "hyperliquid";
+export type Venue = "polymarket" | "predictfun" | "hyperliquid" | "kalshi";
 
 type Schemas = ExecutionComponents["schemas"];
 type JsonReply<Op extends keyof ExecutionOperations> = ExecutionOperations[Op] extends { responses: { 200: { content: { "application/json": infer R } } } } ? R : never;
@@ -542,7 +542,20 @@ export interface RunActionOptions extends CallOptions {
   checkStep?: (step: Step) => void | Promise<void>;
 }
 
-export type ActionAnswer = { signature: string } | { result: unknown };
+export type ActionAnswer = { signature: string } | { result: unknown } | { kalshiSignature: { timestampMs: string; signature: string } };
+
+/** One Kalshi call for your trading key to sign. */
+export interface KalshiSignRequest {
+  /** Sign this text's UTF-8 bytes with Ed25519, or RSA-PSS with SHA-256 and a 32-byte salt. */
+  message: string;
+  /** The trading key id bound in `setup`. */
+  accessKey: string;
+  httpMethod: "POST" | "DELETE";
+  path: string;
+  /** The order or cancel Kairos will send. Kalshi's signature does not cover it: it covers only the time, method and path. */
+  body?: unknown;
+  query?: unknown;
+}
 
 export interface WalletClientOptions {
   /** Your partner id from Kairos, sent as `X-Kairos-Partner-Id`. Pass this or `apiKey`, not both. */
@@ -561,6 +574,11 @@ export interface WalletClientOptions {
    * Kairos then never asks the wallet to hold gas. Omit it and the wallet sends and pays for its own transactions.
    */
   sponsorTransaction?: SponsorTransaction;
+  /**
+   * Signs Kalshi orders and cancels with your Kalshi trading key, and resolves to the signature in base64. The key stays with
+   * you: Kairos and the SDK never see it. Without it, Kalshi orders and routes that use Kalshi are refused before any signature.
+   */
+  kalshiSigner?: (request: KalshiSignRequest) => string | Promise<string>;
   /** Your Kairos base URL. */
   baseUrl: string;
   /** Exact HTTPS origins allowed for regional perp reads. Defaults to the Kairos allowlist for standard hosts. */
@@ -623,6 +641,7 @@ export class WalletClient {
   private readonly provider: Eip1193Provider;
   private readonly sponsor?: SponsorTransaction;
   private readonly apiKeyMode: boolean;
+  private readonly kalshiSigner?: WalletClientOptions["kalshiSigner"];
   private readonly onStep?: (step: Step) => void;
   private readonly pollIntervalMs: number;
   private readonly timeoutMs: number;
@@ -648,6 +667,8 @@ export class WalletClient {
     this.trustedCellOrigins = resolveTrustedCellOrigins(opts.baseUrl, opts.trustedCellOrigins);
     this.provider = opts.provider ?? NO_WALLET;
     this.sponsor = opts.sponsorTransaction;
+    if (opts.kalshiSigner !== undefined && typeof opts.kalshiSigner !== "function") throw new Error("kalshiSigner must be a function");
+    this.kalshiSigner = opts.kalshiSigner;
     this.apiKeyMode = !!key;
     this.onStep = opts.onStep;
     this.pollIntervalMs = opts.pollIntervalMs ?? 2000;
@@ -718,9 +739,12 @@ export class WalletClient {
     else this.heldGrants.delete(wallet.toLowerCase());
   }
 
-  /** Set the wallet up on every venue (or only `venues`). Safe to call again: what is done is skipped. */
-  setup(wallet: string, opts: { venues?: Venue[] } & CallOptions = {}): Promise<SetupResult> {
-    return this.run<SetupResult>(wallet, opts.venues ? { type: "setup", venues: opts.venues } : { type: "setup" }, opts);
+  /**
+   * Set the wallet up on every venue (or only `venues`). Safe to call again: what is done is skipped. `kalshi` binds the
+   * wallet to a Kalshi trading key by its id; pass the public key too and Kairos checks each signature before Kalshi does.
+   */
+  setup(wallet: string, opts: { venues?: Venue[]; kalshi?: { tradingKeyId?: string; publicKeyPem?: string } } & CallOptions = {}): Promise<SetupResult> {
+    return this.run<SetupResult>(wallet, { type: "setup", ...(opts.venues ? { venues: opts.venues } : {}), ...(opts.kalshi ? { kalshi: opts.kalshi } : {}) }, opts);
   }
 
   /** Place an order on the market's venue; any setup it still needs runs first, in the same action. */
@@ -1085,7 +1109,7 @@ export class WalletClient {
     let plan = initial.route && JSON.stringify(initial.route);
     let approved = false;
     // An answer that got no clean reply, re-sent instead of prompting the wallet again if the same request is still open.
-    let retry: { request: string; answer: ActionAnswer } | undefined;
+    let retry: { request: string; answer: ActionAnswer; at: number } | undefined;
     let busy = 0;
     let prompts = 0;
     for (;;) {
@@ -1103,6 +1127,7 @@ export class WalletClient {
           if (routed) {
             if (!step.route || (plan && JSON.stringify(step.route) !== plan)) throw new ActionFailedError({ ...step, error: "the routed plan changed" });
             plan ??= JSON.stringify(step.route);
+            if (!this.kalshiSigner && step.route.legs.some((l) => l.venue === "kalshi")) throw new ActionFailedError({ ...step, error: NO_KALSHI_SIGNER });
             if (!approved && opts.approveRoute) {
               if (!(await opts.approveRoute(structuredClone(step.route)))) throw new ActionFailedError({ ...step, error: "the routed plan was declined" });
               approved = true;
@@ -1111,8 +1136,11 @@ export class WalletClient {
           }
           if (!step.request) throw new ActionFailedError({ ...step, error: "step has no signing request" });
           const key = JSON.stringify(step.request);
-          let answer = retry?.request === key ? retry.answer : undefined;
+          // Kalshi signatures go stale within seconds, so an old one is made again rather than re-sent.
+          let answer = retry?.request === key && !(isKalshi(step) && Date.now() - retry.at > KALSHI_RESEND_MS) ? retry.answer : undefined;
+          const retryAt = retry?.at ?? 0;
           retry = undefined;
+          const signedAt = answer ? retryAt : Date.now();
           if (!answer) {
             if (++prompts > MAX_SIGNATURE_STEPS) {
               throw new ActionFailedError({ ...step, error: "action exceeded maximum signing steps", errorCode: timeoutCode(step) });
@@ -1122,7 +1150,9 @@ export class WalletClient {
             await opts.checkStep?.(step);
             this.onStep?.(step);
             const open = step;
-            answer = this.sponsor && sendsTransactions(open.request!.method)
+            answer = isKalshi(open)
+              ? await this.kalshiAnswer(open)
+              : this.sponsor && sendsTransactions(open.request!.method)
               ? await this.sponsored(open, this.sponsor, signal)
               : await onChain(this.provider, open.chainId, () => this.answer(open, signal), signal, { signatureOnly: signsOnly(open.request!.method) });
           }
@@ -1133,7 +1163,7 @@ export class WalletClient {
             // Another request holds the action, or the answer may have landed unseen: read it and carry on from where it is.
             if (!(isBusy(e) || isTransient(e)) || ++busy > MAX_BUSY_RETRIES) throw e;
             signal?.throwIfAborted();
-            retry = { request: key, answer };
+            retry = { request: key, answer, at: signedAt };
             await sleep(Math.min(this.pollIntervalMs, 1000), signal);
             step = await read(step.id);
           }
@@ -1151,6 +1181,15 @@ export class WalletClient {
           throw new ActionFailedError({ ...step, error: `unexpected step status ${String(step.status)}` });
       }
     }
+  }
+
+  private async kalshiAnswer(step: Step): Promise<ActionAnswer> {
+    if (!this.kalshiSigner) throw new ActionFailedError({ ...step, error: NO_KALSHI_SIGNER });
+    const request = kalshiRequest(step);
+    const timestampMs = String(Date.now());
+    const signature = await this.kalshiSigner({ ...request, message: `${timestampMs}${request.httpMethod}${request.path}` });
+    if (typeof signature !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(signature)) throw new Error("kalshiSigner must return a base64 signature");
+    return { kalshiSignature: { timestampMs, signature } };
   }
 
   /** The step's transactions, sent by the sponsor: one hash for `eth_sendTransaction`, every hash for `wallet_sendCalls`. */
@@ -1315,6 +1354,25 @@ function checkRoute(wallet: string, order: RoutedOrderInput, step: Step): void {
 }
 
 /** What each venue may ask the wallet to sign for a leg. Setup is left out: `setup` is where the wallet agrees to it. */
+const NO_KALSHI_SIGNER = "Kalshi orders are signed with your Kalshi trading key: pass `kalshiSigner`";
+const KALSHI_ORDERS = "/trade-api/v2/portfolio/events/orders";
+/** Kalshi accepts a signature for about 25 seconds. */
+const KALSHI_RESEND_MS = 15_000;
+const isKalshi = (step: Step) => step.request?.method === "kalshi_sign_request";
+
+/** The call a Kalshi step asks for: placing an order, or cancelling when the action is a cancel. Never any other endpoint. */
+function kalshiRequest(step: Step): Omit<KalshiSignRequest, "message"> {
+  const p = step.request!.params as unknown as Partial<Record<string, unknown>> | undefined;
+  const { accessKey, httpMethod, path, body, query } = p ?? {};
+  const allowed = step.type === "cancel"
+    ? httpMethod === "DELETE" && typeof path === "string" && path.startsWith(`${KALSHI_ORDERS}/`) && /^[A-Za-z0-9_-]+$/.test(path.slice(KALSHI_ORDERS.length + 1))
+    : httpMethod === "POST" && path === KALSHI_ORDERS;
+  if (!allowed || typeof accessKey !== "string" || !accessKey || p?.canonicalTemplate !== `{timestampMs}${httpMethod}${path}`) {
+    throw new SafetyCheckError(`refusing to sign ${step.type} ${step.id}: it is not a Kalshi order or cancel`, step);
+  }
+  return { accessKey, httpMethod: httpMethod as "POST" | "DELETE", path: path as string, ...(body !== undefined ? { body } : {}), ...(query !== undefined ? { query } : {}) };
+}
+
 const LEG_REQUESTS: Record<string, readonly string[]> = {
   polymarket: ["Order", "TypedDataSign"],
   predictfun: ["Order"],
