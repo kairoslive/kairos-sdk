@@ -1197,7 +1197,8 @@ export class WalletClient {
           break;
         }
         case "working": {
-          retry = undefined;
+          // A trading key signs again unseen; a wallet would prompt its user twice.
+          if (step.venue === "kalshi") retry = undefined;
           const now = Date.now();
           if (now > deadline) throw new ActionFailedError({ ...step, error: "timed out waiting for the action", errorCode: timeoutCode(step) });
           const wait = step.holdUntilMs && step.holdUntilMs > now ? Math.max(MIN_HOLD_WAIT_MS, step.holdUntilMs - now) : this.pollIntervalMs;
@@ -1381,7 +1382,6 @@ function checkRoute(wallet: string, order: RoutedOrderInput, step: Step): void {
   checkRoutedStepRequest(wallet, side, activeLeg, step, refuse);
 }
 
-/** What each venue may ask the wallet to sign for a leg. Setup is left out: `setup` is where the wallet agrees to it. */
 const NO_KALSHI_SIGNER = "Kalshi orders are signed with your Kalshi trading key: pass `kalshiSigner`";
 const KALSHI_ORDERS = "/trade-api/v2/portfolio/events/orders";
 /** Kairos checks signatures within 25 s (Kalshi rejects older than ~30 s); re-sign once older than 15 s. */
@@ -1443,6 +1443,7 @@ function kalshiRequest(step: Step, expected?: KalshiExpected): Omit<KalshiSignRe
   return { accessKey, httpMethod: httpMethod as "POST" | "DELETE", path: path as string, ...(body !== undefined ? { body } : {}), ...(query !== undefined ? { query } : {}) };
 }
 
+/** What each venue may ask the wallet to sign for a leg. Setup is left out: `setup` is where the wallet agrees to it. */
 const LEG_REQUESTS: Record<string, readonly string[]> = {
   polymarket: ["Order", "TypedDataSign"],
   predictfun: ["Order"],

@@ -97,6 +97,22 @@ test("busy: a 409 'action is busy' reads the action and re-sends the same answer
   assert.deepEqual(posts[1].body, { signature: SIG });
 });
 
+test("busy: the wallet is asked once even when the action is working before the same request is open again", async () => {
+  const request = { method: "eth_signTypedData_v4", params: [WALLET, "{}"] };
+  let answers = 0;
+  let reads = 0;
+  const { impl, calls } = fakeFetch([
+    (c) => (c.path === "/v3/actions" ? [200, step({ status: "needs_signature", request })] : undefined),
+    (c) => (c.method === "GET" ? [200, ++reads === 1 ? step({ status: "working" }) : step({ status: "needs_signature", request })] : undefined),
+    () => (++answers === 1 ? [409, { error: "this action is busy; GET it and retry" }] : [200, step({ status: "done", result: { orderId: "o1" } })]),
+  ]);
+  const wallet = fakeWallet();
+  await new WalletClient({ baseUrl: "https://exec.test", partnerId: "acme", provider: wallet.provider, fetch: impl, pollIntervalMs: 1 })
+    .order(WALLET, { market: "0xabc", outcome: "Yes", side: "buy", price: "0.5", size: "5" });
+  assert.equal(wallet.methods().filter((m) => m === "eth_signTypedData_v4").length, 1);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.path !== "/v3/actions").length, 2);
+});
+
 test("busy: gives up after a bounded number of retries", async () => {
   const { impl } = fakeFetch([
     (c) => (c.method === "POST" && c.path === "/v3/actions" ? [200, step({ status: "needs_signature", request: signRequest })] : undefined),
