@@ -16,12 +16,14 @@ import {
   signWith,
   sleep,
   typedDataRequest,
+  uintValue,
   unixSeconds,
   valueHash,
   type CallOptions,
   type Eip1193Request,
   type MarketRef,
 } from "./common.ts";
+import { depositWalletsOf } from "./bridge-checks.ts";
 import { keccak256, toHex, utf8 } from "./signing/keccak.ts";
 import {
   CONDITIONAL_TOKENS_LOWER,
@@ -338,10 +340,15 @@ function word(data: string, i: number): bigint | undefined {
   return hex.length === 64 ? BigInt("0x" + hex) : undefined;
 }
 
-/** The batch must be the server's own two calls: one approval of the operator, then the operation, for exactly the amount. */
+/** The batch must be the server's own calls: an optional split approval (omitted when allowance suffices), or operator approval, then the operation for exactly the amount. */
 function checkCalls(calls: OnchainCall[], body: PrepareBody): string | undefined {
-  if (calls.length !== 2 || calls.some((c) => c.value !== "0" || !/^0x([0-9a-f]{2})+$/.test(c.data))) return "the batch is not an approval and one operation";
-  const [approval, op] = calls.map((c) => ({ target: c.target.toLowerCase(), selector: c.data.slice(0, 10), data: c.data }));
+  const splitWithoutApproval = body.operation === "split" && calls.length === 1;
+  if ((!splitWithoutApproval && calls.length !== 2) || calls.some((c) => c.value !== "0" || !/^0x([0-9a-f]{2})+$/.test(c.data))) {
+    return "the batch is not an approval and one operation";
+  }
+  const normalized = calls.map((c) => ({ target: c.target.toLowerCase(), selector: c.data.slice(0, 10), data: c.data }));
+  const approval = splitWithoutApproval ? undefined : normalized[0];
+  const op = splitWithoutApproval ? normalized[0] : normalized[1];
   const amount = BigInt(body.amountRaw);
   const known = OPERATIONS[body.operation].find((o) => o.target === op.target && o.selector === op.selector);
   if (!known || word(op.data, known.amountWord) !== amount) return "the batch runs another operation";
@@ -355,6 +362,7 @@ function checkCalls(calls: OnchainCall[], body: PrepareBody): string | undefined
       && word(op.data, 3) === 160n && word(op.data, 5) === 2n && word(op.data, 6) === 1n && word(op.data, 7) === 2n;
   if (!validArgs) return "the batch changes the collateral, parent, or outcome set";
   if (body.operation === "redeem" && word(op.data, 1) !== BigInt(body.outcome ?? -1)) return "the batch redeems another outcome";
+  if (!approval) return undefined;
   const operator = word(approval.data, 0);
   if (operator !== BigInt(op.target)) return "the batch approves another operator";
   const positions = op.target === ROUTER_LOWER ? POSITION_MANAGER_LOWER : CONDITIONAL_TOKENS_LOWER;
@@ -367,18 +375,20 @@ function checkCalls(calls: OnchainCall[], body: PrepareBody): string | undefined
 
 /** Refuse an intent that is not what was asked for. Throws before anything is signed. */
 function checkPrepared(view: OnchainIntentView, body: PrepareBody): void {
-  const t = view.intent.terms;
+  const t = view.intent?.terms;
   const refuse = (why: string): never => {
-    throw new SafetyCheckError(`refusing to sign on-chain intent ${t.id}: ${why}`, view);
+    throw new SafetyCheckError(`refusing to sign on-chain intent ${String(t?.id ?? "")}: ${why}`, view);
   };
+  if (!t || !t.batch || !Array.isArray(t.batch.calls) || !Array.isArray(t.effects) || !Array.isArray(t.dependencies)) refuse("its terms are malformed");
   const lc = (s: unknown) => String(s ?? "").toLowerCase();
   if (lc(t.signer) !== body.wallet) refuse("it is for another wallet");
-  if (lc(t.account) !== body.account) refuse("it uses another account");
+  if (lc(t.account) !== body.account || !depositWalletsOf(body.wallet).includes(lc(t.account))) refuse("it uses another account");
   if (t.chainId !== "137") refuse("it is for another chain");
   if (t.operation !== body.operation) refuse(`operation changed to ${t.operation}`);
   if (t.submissionOwner !== body.submissionOwner) refuse("submission owner changed");
   if (lc(t.market).replace(/^polymarket:/, "") !== lc(body.market).replace(/^polymarket:/, "")) refuse(`market changed to ${t.market}`);
   if (t.maxWalletGasCostRaw !== "0") refuse("the wallet would pay gas");
+  if (uintValue(t.batch.nonce) === undefined) refuse("its batch nonce is malformed");
   const executeBefore = Date.parse(t.executeBefore);
   const batchDeadline = Date.parse(t.batch.deadline);
   if (!(executeBefore > Date.now() && batchDeadline === executeBefore && executeBefore <= Date.parse(body.executeBefore))) refuse("its deadline differs from the requested deadline");

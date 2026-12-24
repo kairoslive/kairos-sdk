@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 
 import { SafetyCheckError, WalletClient, type OnchainCall, type OnchainIntentTerms, type OnchainIntentView } from "../src/index.ts";
 import { intentConsentRequest, intentNativeRequest } from "../src/onchain-intents.ts";
+import { depositWalletsOf } from "../src/bridge-checks.ts";
 import { valueHash } from "../src/common.ts";
 import { keccak256, toHex, utf8 } from "../src/signing/keccak.ts";
 import { CHECKSUMMED, TOKEN, fakeFetch, fakeWallet, loginRoutes, type Call } from "./helpers.ts";
 
 const W = CHECKSUMMED.toLowerCase();
-const DEPOSIT = "0xDdDd000000000000000000000000000000000002";
-const D = DEPOSIT.toLowerCase();
+const D = depositWalletsOf(W)[0];
+const DEPOSIT = "0x" + D.slice(2).toUpperCase();
 const CONDITION = "0x" + "01".repeat(31) + "00";
 const HASH = "0x" + "9a".repeat(32);
 const ID = "00000000-0000-0000-0000-0000000000a1";
@@ -222,4 +223,41 @@ test("intent hash and both signing requests match the server's own output", asyn
   assert.equal(valueHash(terms), v.intent.intentHash);
   assert.deepEqual(intentConsentRequest(terms, v.intent.intentHash), v.consentRequest);
   assert.deepEqual(intentNativeRequest(terms), v.nativeRequest);
+});
+
+test("onchain.split: accepts a 1-call split when pUSD allowance is already covered, still refuses 1-call merge/redeem", async () => {
+  const { impl } = intentServer((v) => {
+    v.intent.terms.batch.calls = [callsFor("split", 1000000n)[1]];
+  });
+  const view = await onchainWith(impl, signer().provider).split(CHECKSUMMED, CONDITION, 1_000_000n, { account: DEPOSIT });
+  assert.equal(view.intent.status, "confirmed");
+
+  const oneCallMerge = intentServer((v) => {
+    v.intent.terms.batch.calls = [callsFor("merge", 1000000n)[1]];
+  });
+  await assert.rejects(onchainWith(oneCallMerge.impl, signer().provider).merge(CHECKSUMMED, CONDITION, 1_000_000n, { account: DEPOSIT }), SafetyCheckError);
+});
+
+test("onchain: refuses unowned deposit wallet from status, bad nonce, wrong chainId, mismatched deadline, and altered dependencies", async () => {
+  const unowned = fakeFetch([
+    ...loginRoutes(),
+    (c: Call) => (c.method === "GET" && c.path === `/v3/wallets/${W}` ? [200, { wallet: W, ready: true, next: null, tradingWallet: "0x1111111111111111111111111111111111111111" }] : undefined),
+    (c: Call) => (c.method === "POST" && c.path === "/v3/onchain-intents" ? [200, viewFor(c.body as Record<string, any>)] : undefined),
+  ]);
+  const w0 = signer();
+  await assert.rejects(onchainWith(unowned.impl, w0.provider).split(CHECKSUMMED, CONDITION, 1_000_000n), /another account/);
+  assert.ok(!w0.methods().includes("eth_signTypedData_v4"));
+
+  for (const [what, edit] of [
+    ["wrong chainId", (v: OnchainIntentView) => (v.intent.terms.chainId = "1" as never)],
+    ["mismatched batch deadline", (v: OnchainIntentView) => (v.intent.terms.batch.deadline = "2999-01-01T00:00:00Z")],
+    ["altered dependencies", (v: OnchainIntentView) => (v.intent.terms.dependencies = [{ intentId: "other" } as never])],
+    ["malformed batch nonce", (v: OnchainIntentView) => (v.intent.terms.batch.nonce = "not-a-uint")],
+  ] as [string, (v: OnchainIntentView) => void][]) {
+    const { impl, calls } = intentServer(edit);
+    const wallet = signer();
+    await assert.rejects(onchainWith(impl, wallet.provider).split(CHECKSUMMED, CONDITION, 1_000_000n, { account: DEPOSIT }), SafetyCheckError, what);
+    assert.ok(!wallet.methods().includes("eth_signTypedData_v4"), what);
+    assert.ok(!calls.some((c) => c.path.endsWith("/execute")), what);
+  }
 });

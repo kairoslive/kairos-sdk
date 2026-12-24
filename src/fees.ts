@@ -4,6 +4,7 @@
 import {
   SafetyCheckError,
   WaitTimeoutError,
+  isTransient,
   lowerAddress,
   onChain,
   retryTransient,
@@ -14,10 +15,12 @@ import {
   typedDoc,
   uintValue,
   units,
+  unixSeconds,
   type CallOptions,
   type Eip1193Request,
 } from "./common.ts";
-import { BNB_USDT, batchCalls, calldata, plainCall, type Refuse } from "./bridge-checks.ts";
+import { BNB_USDT, batchCalls, calldata, depositWalletsOf, plainCall, type Refuse } from "./bridge-checks.ts";
+import { KairosError } from "./http.ts";
 import type { components } from "./openapi/execution.ts";
 import { PUSD_LOWER } from "./signing/polymarket-contracts.generated.ts";
 import type { WalletContext } from "./wallets.ts";
@@ -132,6 +135,9 @@ const VENUE_RAILS: Record<FeeVenue, DirectRail> = { polymarket: "polygon:pusd", 
 /** Where Kairos collects trading fees, on every chain. `settle` pays no other address. */
 export const KAIROS_FEE_TREASURY = "0xb01213F4B2C0B46dD98FD2b599ca825C5fd35691";
 
+// Server fee batch TTL is 30 minutes; bound signed deadlines against eternal authorizations while allowing clock skew.
+const MAX_FEE_BATCH_TTL_MS = 2 * 60 * 60 * 1000;
+
 /**
  * Requests carry the wallet's login token (partner id) or your API key, which must own the wallet and have `trade:read`
  * for reads and `trade:execute` for writes.
@@ -186,8 +192,26 @@ export class FeesClient {
     let settlement = await this.createSettlement(wallet, typeof target === "string" ? target : { rail: target.rail }, opts);
     if (settlement.status === "awaiting_signature" && settlement.walletRequest) {
       checkSettlement(settlement, target, lowerAddress(wallet, "wallet"), opts);
-      const paid = await this.runWalletRequest(settlement.walletRequest, this.ctx.signal(opts));
-      settlement = await this.answerSettlement(settlement.id, { wallet, ...paid }, opts);
+      const signal = this.ctx.signal(opts);
+      const paid = await this.runWalletRequest(settlement.walletRequest, signal);
+      const interval = opts.pollIntervalMs ?? this.ctx.pollIntervalMs;
+      const deadline = Date.now() + (opts.timeoutMs ?? this.ctx.timeoutMs);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          settlement = await this.answerSettlement(settlement.id, { wallet, ...paid }, { signal });
+          break;
+        } catch (e) {
+          if (attempt > 0 && e instanceof KairosError && e.status === 409) {
+            settlement = await retryTransient(() => this.getSettlement(settlement.id, wallet, { signal }), deadline, interval, signal);
+            if (settlement.status !== "awaiting_signature") break;
+            throw e;
+          }
+          if (!isTransient(e) || Date.now() >= deadline) throw e;
+          await sleep(Math.min(interval, Math.max(0, deadline - Date.now())), signal);
+          settlement = await retryTransient(() => this.getSettlement(settlement.id, wallet, { signal }), deadline, interval, signal);
+          if (settlement.status !== "awaiting_signature") break;
+        }
+      }
     }
     return this.wait(settlement.id, wallet, opts, settlement);
   }
@@ -278,13 +302,18 @@ function checkSettlement(s: FeeSettlement, target: FeeTarget, wallet: string, op
   if (req.kind === "signature") {
     const doc = typedDoc(req.request);
     if (name !== "polygon:pusd" || !doc || !sameHex(req.request.params[0], wallet)) return refuse("it is not a signature by this wallet");
-    const { holder, calls } = batchCalls(doc, refuse);
-    if (!sameHex(holder, s.holdingWallet) || calls.length !== 1 || !sameHex(calls[0].target, rail.token) || !sameHex(calls[0].data, transfer)) {
+    const expiresMs = typeof s.expiresAt === "string" ? Date.parse(s.expiresAt) : Number.NaN;
+    const now = Date.now();
+    if (!(expiresMs > now && expiresMs <= now + MAX_FEE_BATCH_TTL_MS)) refuse("its expiry is missing, passed, or too far ahead");
+    const { holder, deadline, calls } = batchCalls(doc, refuse);
+    if (!depositWalletsOf(wallet).includes(holder) || !sameHex(holder, s.holdingWallet)) refuse("the batch is not for this wallet's deposit wallet");
+    if (deadline !== BigInt(unixSeconds(s.expiresAt!))) refuse("the batch deadline differs from expiresAt");
+    if (calls.length !== 1 || !sameHex(calls[0].target, rail.token) || !sameHex(calls[0].data, transfer)) {
       refuse("the batch is not a single transfer of the owed amount to the treasury");
     }
     return;
   }
   if (req.kind !== "transaction" || req.request.method !== "eth_sendTransaction" || !sameHex(s.holdingWallet, wallet)) refuse("it is not a transaction by this wallet");
-  const call = plainCall(req.request.params, wallet, rail.chainId, refuse);
+  const call = plainCall(req.request.params, wallet, rail.chainId, refuse, { forbidGas: true });
   if (!sameHex(call.to, rail.token) || !sameHex(call.data, transfer)) refuse("the transaction is not a single transfer of the owed amount to the treasury");
 }

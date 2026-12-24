@@ -200,3 +200,53 @@ test("a move through Polymarket Perps is priced and run at the trusted regional 
   assert.equal(seen.length, 4);
 });
 
+test("move: enforces gas caps on zero/unquoted gas, bounds hop-2 deposits, caps deadlines, and rejects repeats", async () => {
+  const edited = (doc: Doc, edit: (d: Doc) => void) => (edit(doc), sign(doc));
+  const perpsIn = input("polymarket/pUSD", "polymarket_perps/pUSD");
+  const perpsOut = input("polymarket_perps/pUSD", "polymarket/pUSD");
+  const cashOut = input("polymarket/pUSD", "polygon/pUSD");
+  const twoHop = input("hyperliquid/USDC", "polymarket_perps/pUSD");
+  const b2 = (doc: Doc) => {
+    const copy = structuredClone(doc);
+    copy.message.nonce = "5";
+    return sign(copy);
+  };
+  const perpDepDoc = batchDoc(HOLDER, [{ target: PUSD, data: encode("approve", PERPS, 25000000n) }, { target: PERPS, data: encode("deposit", PUSD, 25000000n, W) }]);
+  const payOutDoc = batchDoc(HOLDER, [{ target: PUSD, data: encode("transfer", W, 25000000n) }]);
+
+  const cases: [string, MoveQuoteInput, Request[], { type?: string; quote?: Partial<MoveQuote>; move?: MoveOptions }][] = [
+    ["maxGasCostRaw 0 still enforced", { ...BNB_IN, maxGasCostRaw: "0" }, [deposit()], {}],
+    ["unquoted gas over 0.05 BNB fallback cap", { ...BNB_IN, maxGasCostRaw: undefined }, [send(DEPOSITORY, encode("depositErc20", W, USDT, usdt("25"), ORDER_ID), { maxFeePerGas: "0x8bb2c97000" })], { quote: { maxOriginGasRaw: "0" } }],
+    ["hop-2 perpDeposit sweeping pre-existing balance", twoHop, [...hyperDocs(W, "25").map(sign), perpDeposit(30000000n)], {}],
+    ["perpDeposit eternal deadline", perpsIn, [sign(batchDoc(HOLDER, [{ target: PUSD, data: encode("approve", PERPS, 25000000n) }, { target: PERPS, data: encode("deposit", PUSD, 25000000n, W) }], "1900002401"))], { type: "perpDeposit" }],
+    ["withdraw eternal deadline", cashOut, [sign(batchDoc(HOLDER, [{ target: PUSD, data: encode("transfer", W, 25000000n) }], "1900002401"))], { type: "withdraw" }],
+    ["perpDeposit twice", perpsIn, [sign(perpDepDoc), b2(perpDepDoc)], { type: "perpDeposit" }],
+    ["withdraw twice", cashOut, [sign(payOutDoc), b2(payOutDoc)], { type: "withdraw" }],
+    ["perpWithdraw twice", perpsOut, [sign(perpWithdrawDoc(W, HOLDER, "25000000")), edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.message.salt = 8))], { type: "perpWithdraw" }],
+    ["perpWithdraw wrong primaryType", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.primaryType = "Other"))], { type: "perpWithdraw" }],
+    ["perpWithdraw wrong domain name", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.domain.name = "Evil"))], { type: "perpWithdraw" }],
+    ["perpWithdraw wrong domain version", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.domain.version = "2"))], { type: "perpWithdraw" }],
+    ["perpWithdraw wrong verifyingContract", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.domain.verifyingContract = EVIL))], { type: "perpWithdraw" }],
+    ["perpWithdraw wrong account", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.message.account = EVIL))], { type: "perpWithdraw" }],
+    ["perpWithdraw wrong token", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.message.token = EVIL))], { type: "perpWithdraw" }],
+    ["perpWithdraw missing type field", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => d.types.Withdraw.pop())], { type: "perpWithdraw" }],
+    ["perpWithdraw salt >= 2^64", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.message.salt = (1n << 64n).toString()))], { type: "perpWithdraw" }],
+    ["perpWithdraw ts >= 2^64", perpsOut, [edited(perpWithdrawDoc(W, HOLDER, "25000000"), (d) => (d.message.ts = (1n << 64n).toString()))], { type: "perpWithdraw" }],
+  ];
+  for (const [what, request, requests, opts] of cases) {
+    const { result, asked } = await runMove(request, requests, opts);
+    await assert.rejects(result, SafetyCheckError, what);
+    assert.equal(asked(), requests.length - 1, what);
+  }
+  // Quote-level validation before starting any action.
+  for (const [what, request, quote] of [
+    ["non-exact over maxAmount", input("tempo/USDC.e", "polymarket/pUSD", { deliverExactly: true, maxAmount: "20" }), { amountIn: "25" }],
+    ["malformed expiresAtMs", TEMPO_IN, { expiresAtMs: Number.NaN }],
+    ["malformed maxOriginGasRaw", { ...BNB_IN, maxGasCostRaw: undefined }, { maxOriginGasRaw: "-1" }],
+  ] as [string, MoveQuoteInput, Partial<MoveQuote>][]) {
+    const { result, calls } = await runMove(request, [sign(tempo())], { quote });
+    await assert.rejects(result, SafetyCheckError, what);
+    assert.ok(!calls.some((c) => c.path === "/v3/actions"), what);
+  }
+});
+

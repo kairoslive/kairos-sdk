@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { KairosError, SafetyCheckError, TempoApprovalRequiredError, WaitTimeoutError, WalletClient, type Action, type RoutedOrderInput, type TempoTransaction, type WebhookType } from "../src/index.ts";
-import { TEMPO_USDCE, encode, EVIL } from "./bridge-docs.ts";
+import { ActionFailedError, KairosError, SafetyCheckError, TempoApprovalRequiredError, WaitTimeoutError, WalletClient, type Action, type RoutedOrderInput, type TempoTransaction, type WebhookType } from "../src/index.ts";
+import { TEMPO_USDCE, encode, EVIL, hyperliquidOrderDoc, hyperliquidUsdTransferDoc, polymarketOrderDoc, predictfunOrderDoc, routedLegRequest } from "./bridge-docs.ts";
 import { TOKEN, WALLET, fakeFetch, fakeWallet, loginRoutes, step } from "./helpers.ts";
 
 const client = (impl: (url: string, init?: RequestInit) => Promise<Response>, provider = fakeWallet().provider, extra: object = {}) =>
@@ -12,11 +12,15 @@ const leg = (fields: object = {}) => ({ role: "taker", venue: "polymarket", mark
 const rest = (fields: object = {}) => leg({ role: "maker", venue: "predictfun", price: "0.55", size: "15", delivered: "15", timeInForce: "GTD", expiresAt: 1900000000, ...fields });
 const planOf = (legs: object[], fields: object = {}) => ({ linkId: "l", linkTitle: "T", side: "buy", requested: "25", planned: "25", unfilled: "0", blendedEffective: "0.53", stop: "filled", legs, notes: [], ...fields });
 const signRequest = { method: "eth_signTypedData_v4", params: [WALLET, "{}"] };
+const VENUE_CHAIN: Record<string, string | null> = { polymarket: "0x89", predictfun: "0x38", hyperliquid: "0xa4b1", kalshi: null };
 
 /** Runs a routed order against `route` and reports whether the wallet was asked. */
-async function route(order: RoutedOrderInput, plan: object) {
+async function route(order: RoutedOrderInput, plan: Record<string, any>, customReq?: object) {
+  const firstLeg = Array.isArray(plan.legs) ? plan.legs[0] : undefined;
+  const req = customReq ?? (firstLeg ? routedLegRequest(WALLET, firstLeg, (plan.side === "sell" ? "sell" : undefined) ?? order.side ?? "buy") : signRequest);
+  const meta = firstLeg ? { venue: firstLeg.venue, chainId: VENUE_CHAIN[firstLeg.venue] ?? null, leg: { index: 1, of: plan.legs.length } } : {};
   const { impl, calls } = fakeFetch([
-    (c) => (c.path === "/v3/actions" ? [200, step({ type: "routed_order", status: "needs_signature", request: signRequest, route: plan })] : [200, step({ type: "routed_order", status: "done", result: { legs: [] } })]),
+    (c) => (c.path === "/v3/actions" ? [200, step({ type: "routed_order", status: "needs_signature", request: req, route: plan, ...meta })] : [200, step({ type: "routed_order", status: "done", result: { legs: [] } })]),
   ]);
   const wallet = fakeWallet();
   const error = await client(impl, wallet.provider).routedOrder(WALLET, order).then(() => undefined, (e: unknown) => e);
@@ -190,4 +194,153 @@ test("a body coded with an unknown funding or withdrawal outcome is outcome-unkn
 // Compile-time: fields with a server default may be left out, and every emitted webhook type is known.
 ({ type: "perpOrder", venue: "hyperliquid_perps", instrument: "BTC", orderType: "limit", side: "buy", price: "1", quantity: "1" }) satisfies Action;
 (["position.updated", "balance.updated", "transfer.completed", "transfer.failed", "move.completed", "move.failed", "sor_fee.accrued", "sor_fee.settled"]) satisfies WebhookType[];
+
+test("routedOrder: validates venue signing payloads across Polymarket, Predict.fun, Hyperliquid, and Kalshi", async () => {
+  const polyLeg = leg({ venue: "polymarket", price: "0.5", size: "10", delivered: "10" });
+  const predLeg = leg({ venue: "predictfun", market: "predictfun:1", price: "0.5", size: "10", delivered: "10", timeInForce: "GTD", expiryPolicy: "session_bounded", expiresAt: 1900000000 });
+  const hlLeg = leg({ venue: "hyperliquid", market: "hyperliquid:1", price: "0.5", size: "10", delivered: "10" });
+  const kalshiLeg = leg({ venue: "kalshi", market: "kalshi:KX-1", price: "0.5", size: "10", delivered: "10" });
+  const buyOrder: RoutedOrderInput = { market: "m", outcome: "Yes", size: 10, maxPrice: 0.55 };
+
+  // Legitimate requests across all four venues (direct-holder Polymarket, session-bounded Predict.fun, Hyperliquid PlaceOrder & UsdClassTransfer, Kalshi).
+  const okCases: [string, RoutedOrderInput, Record<string, any>, object][] = [
+    ["Polymarket direct-holder", buyOrder, planOf([polyLeg]), { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(polymarketOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10", direct: true }))] }],
+    ["Predict.fun session-bounded GTC->GTD", { market: "m", outcome: "Yes", size: 10, limitPrice: 0.55, timeInForce: "GTC" }, planOf([predLeg]), routedLegRequest(WALLET, predLeg)],
+    ["Hyperliquid PlaceOrder", buyOrder, planOf([hlLeg]), routedLegRequest(WALLET, hlLeg)],
+    ["Hyperliquid perps-to-spot transfer on buy", buyOrder, planOf([hlLeg]), { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(hyperliquidUsdTransferDoc({ amount: "5.05" }))] }],
+    ["Kalshi POST Yes order", buyOrder, planOf([kalshiLeg]), routedLegRequest(WALLET, kalshiLeg)],
+    ["Kalshi POST No order", { ...buyOrder, outcome: "No" }, planOf([leg({ ...kalshiLeg, outcome: "No", price: "0.31" })]), routedLegRequest(WALLET, leg({ ...kalshiLeg, outcome: "No", price: "0.31" }))],
+  ];
+  for (const [what, order, plan, req] of okCases) {
+    const res = await route(order, plan, req);
+    assert.deepEqual([res.error, res.signed], [undefined, true], what);
+  }
+
+  // Hostile signing requests and plan attacks must all be refused before signing.
+  const editDoc = (doc: any, fn: (d: any) => void) => { fn(doc); return { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(doc)] }; };
+  const badCases: [string, RoutedOrderInput, Record<string, any>, object?][] = [
+    ["eth_sendTransaction smuggled into routedOrder", buyOrder, planOf([polyLeg]), { method: "eth_sendTransaction", params: [{ from: WALLET, to: EVIL, value: "0x1", data: "0x" }] }],
+    ["personal_sign smuggled into routedOrder", buyOrder, planOf([polyLeg]), { method: "personal_sign", params: ["0x01", WALLET] }],
+    ["Polymarket wrong exchange", buyOrder, planOf([polyLeg]), editDoc(polymarketOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => (d.domain.verifyingContract = EVIL))],
+    ["Polymarket overpaying makerAmount", buyOrder, planOf([polyLeg]), editDoc(polymarketOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => (d.message.contents.makerAmount = "9000000"))],
+    ["Polymarket wrong side", buyOrder, planOf([polyLeg]), editDoc(polymarketOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => (d.message.contents.side = 1))],
+    ["Polymarket wrong deposit wallet", buyOrder, planOf([polyLeg]), editDoc(polymarketOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => { d.message.verifyingContract = EVIL; d.message.contents.maker = EVIL; d.message.contents.signer = EVIL; })],
+    ["Predict.fun wrong exchange", buyOrder, planOf([leg({ venue: "predictfun", price: "0.5", size: "10" })]), editDoc(predictfunOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => (d.domain.verifyingContract = EVIL))],
+    ["Predict.fun overpaying makerAmount", buyOrder, planOf([leg({ venue: "predictfun", price: "0.5", size: "10" })]), editDoc(predictfunOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => (d.message.makerAmount = (9n * 10n ** 18n).toString()))],
+    ["Predict.fun feeRateBps > 10000", buyOrder, planOf([leg({ venue: "predictfun", price: "0.5", size: "10" })]), editDoc(predictfunOrderDoc(WALLET, { side: "buy", price: "0.5", size: "10" }), (d) => (d.message.feeRateBps = "10001"))],
+    ["Hyperliquid PlaceOrder wrong size", buyOrder, planOf([hlLeg]), editDoc(hyperliquidOrderDoc(WALLET, { market: "hyperliquid:1", outcome: "Yes", side: "buy", price: "0.5", size: "10", timeInForce: "FAK" }), (d) => (d.message.size = "999"))],
+    ["Hyperliquid UsdClassTransfer toPerp true", buyOrder, planOf([hlLeg]), { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(hyperliquidUsdTransferDoc({ amount: "5", toPerp: true }))] }],
+    ["Hyperliquid UsdClassTransfer huge amount", buyOrder, planOf([hlLeg]), { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(hyperliquidUsdTransferDoc({ amount: "500" }))] }],
+    ["Hyperliquid UsdClassTransfer on sell", { market: "m", outcome: "Yes", side: "sell", size: 10 }, planOf([hlLeg], { side: "sell" }), { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(hyperliquidUsdTransferDoc({ amount: "5" }))] }],
+    ["Kalshi DELETE instead of POST", buyOrder, planOf([kalshiLeg]), { method: "kalshi_sign_request", params: { accessKey: "k", httpMethod: "DELETE", path: "/trade-api/v2/portfolio/events/orders", canonicalTemplate: "{timestampMs}DELETE/trade-api/v2/portfolio/events/orders", body: { ticker: "KX-1", side: "bid", count: "1", price: "0.5000", time_in_force: "immediate_or_cancel" } } }],
+    ["Kalshi wrong ticker", buyOrder, planOf([kalshiLeg]), { method: "kalshi_sign_request", params: { accessKey: "k", httpMethod: "POST", path: "/trade-api/v2/portfolio/events/orders", canonicalTemplate: "{timestampMs}POST/trade-api/v2/portfolio/events/orders", body: { ticker: "OTHER", side: "bid", count: "1", price: "0.5000", time_in_force: "immediate_or_cancel" } } }],
+    ["Kalshi wrong book side", buyOrder, planOf([kalshiLeg]), { method: "kalshi_sign_request", params: { accessKey: "k", httpMethod: "POST", path: "/trade-api/v2/portfolio/events/orders", canonicalTemplate: "{timestampMs}POST/trade-api/v2/portfolio/events/orders", body: { ticker: "KX-1", side: "ask", count: "1", price: "0.5000", time_in_force: "immediate_or_cancel" } } }],
+    ["Kalshi count over leg size", buyOrder, planOf([kalshiLeg]), { method: "kalshi_sign_request", params: { accessKey: "k", httpMethod: "POST", path: "/trade-api/v2/portfolio/events/orders", canonicalTemplate: "{timestampMs}POST/trade-api/v2/portfolio/events/orders", body: { ticker: "KX-1", side: "bid", count: "11", price: "0.5000", time_in_force: "immediate_or_cancel" } } }],
+    ["Kalshi price over leg price", buyOrder, planOf([kalshiLeg]), { method: "kalshi_sign_request", params: { accessKey: "k", httpMethod: "POST", path: "/trade-api/v2/portfolio/events/orders", canonicalTemplate: "{timestampMs}POST/trade-api/v2/portfolio/events/orders", body: { ticker: "KX-1", side: "bid", count: "1", price: "0.6000", time_in_force: "immediate_or_cancel" } } }],
+    ["Kalshi wrong time_in_force", buyOrder, planOf([kalshiLeg]), { method: "kalshi_sign_request", params: { accessKey: "k", httpMethod: "POST", path: "/trade-api/v2/portfolio/events/orders", canonicalTemplate: "{timestampMs}POST/trade-api/v2/portfolio/events/orders", body: { ticker: "KX-1", side: "bid", count: "1", price: "0.5000", time_in_force: "good_till_canceled" } } }],
+    ["effectiveLimit over maxPrice", buyOrder, planOf([leg({ price: "0.5", effectiveLimit: "0.56" })])],
+    ["GTD without expiresAt", GTD, planOf([rest({ expiresAt: null })])],
+    ["unsupported timeInForce", buyOrder, planOf([leg({ timeInForce: "MKT" })])],
+    ["empty route legs", buyOrder, planOf([])],
+  ];
+  for (const [what, order, plan, req] of badCases) {
+    const { error, signed } = await route(order, plan, req);
+    assert.ok(error instanceof SafetyCheckError, `${what}: ${String(error)}`);
+    assert.equal(signed, false, what);
+  }
+  // Missing route on a needs_signature step is refused (kills checkRoute missing-route mutation).
+  {
+    const { impl } = fakeFetch([() => [200, step({ type: "routed_order", status: "needs_signature", request: routedLegRequest(WALLET, polyLeg) })]]);
+    await assert.rejects(client(impl).routedOrder(WALLET, buyOrder), SafetyCheckError);
+  }
+});
+
+test("prepareRoutedOrder + resumeAction: refuses leg-2 hostile requests, plan changes, and step id/type swaps", async () => {
+  const leg1 = leg({ venue: "predictfun", market: "predictfun:1", price: "0.5", size: "5", delivered: "5" });
+  const leg2 = leg({ venue: "polymarket", market: "polymarket:0xabc", price: "0.5", size: "5", delivered: "5" });
+  const plan = planOf([leg1, leg2]);
+  const order: RoutedOrderInput = { market: "m", outcome: "Yes", size: 10, maxPrice: 0.55 };
+
+  // 1. Leg 2 hostile request refused during resumeAction.
+  {
+    const badPoly = polymarketOrderDoc(WALLET, { side: "buy", price: "0.5", size: "5" });
+    badPoly.message.contents.makerAmount = "99000000";
+    let calls = 0;
+    const { impl } = fakeFetch([
+      (c) => (c.path === "/v3/actions" ? [200, step({ id: "r1", type: "routed_order", status: "needs_signature", venue: "predictfun", chainId: "0x38", route: plan, leg: { index: 1, of: 2 }, request: routedLegRequest(WALLET, leg1) })] : undefined),
+      (c) => (c.path === "/v3/actions/r1" ? [200, ++calls === 1
+        ? step({ id: "r1", type: "routed_order", status: "needs_signature", venue: "polymarket", chainId: "0x89", route: plan, leg: { index: 2, of: 2 }, request: { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify(badPoly)] } })
+        : step({ id: "r1", type: "routed_order", status: "done", result: { legs: [] } })] : undefined),
+    ]);
+    const wallet = fakeWallet();
+    const c = client(impl, wallet.provider);
+    const prepared = await c.prepareRoutedOrder(WALLET, order);
+    await assert.rejects(c.resumeAction(prepared), SafetyCheckError);
+    assert.equal(wallet.methods().filter((m) => m === "eth_signTypedData_v4").length, 1);
+  }
+  // 2. Plan changes mid-action (after initial working step) -> ActionFailedError.
+  {
+    const changed = planOf([leg1, leg({ ...leg2, price: "0.51" })]);
+    let posts = 0;
+    const { impl } = fakeFetch([
+      (c) => (c.path === "/v3/actions" ? [200, step({ id: "r1", type: "routed_order", status: "working" })] : undefined),
+      (c) => (c.method === "GET" ? [200, step({ id: "r1", type: "routed_order", status: "needs_signature", venue: "predictfun", chainId: "0x38", route: plan, leg: { index: 1, of: 2 }, request: routedLegRequest(WALLET, leg1) })] : undefined),
+      (c) => (c.method === "POST" ? [200, ++posts === 1
+        ? step({ id: "r1", type: "routed_order", status: "needs_signature", venue: "polymarket", chainId: "0x89", route: changed, leg: { index: 2, of: 2 }, request: routedLegRequest(WALLET, leg2) })
+        : step({ id: "r1", type: "routed_order", status: "done", result: { legs: [] } })] : undefined),
+    ]);
+    const c = client(impl);
+    const prepared = await c.prepareRoutedOrder(WALLET, order);
+    await assert.rejects(c.resumeAction(prepared), (e: unknown) => e instanceof ActionFailedError && /plan changed/.test(e.message));
+  }
+  // 3. Server swaps step.id mid-action -> ActionFailedError.
+  {
+    let posts = 0;
+    const { impl } = fakeFetch([
+      (c) => (c.path === "/v3/actions" ? [200, step({ id: "r1", type: "routed_order", status: "needs_signature", venue: "predictfun", chainId: "0x38", route: plan, leg: { index: 1, of: 2 }, request: routedLegRequest(WALLET, leg1) })] : undefined),
+      (c) => (c.method === "POST" ? [200, ++posts === 1
+        ? step({ id: "r2", type: "routed_order", status: "needs_signature", venue: "polymarket", chainId: "0x89", route: plan, leg: { index: 2, of: 2 }, request: routedLegRequest(WALLET, leg2) })
+        : step({ id: "r2", type: "routed_order", status: "done", result: { legs: [] } })] : undefined),
+    ]);
+    const c = client(impl);
+    const prepared = await c.prepareRoutedOrder(WALLET, order);
+    await assert.rejects(c.resumeAction(prepared), (e: unknown) => e instanceof ActionFailedError && /changed the action/.test(e.message));
+  }
+  // 4. MOVE_OUTCOME_UNKNOWN, SUBMISSION_OUTCOME_UNKNOWN, and OUTCOME_UNKNOWN report outcomeUnknown, and looping prompts stop.
+  for (const code of ["MOVE_OUTCOME_UNKNOWN", "SUBMISSION_OUTCOME_UNKNOWN", "OUTCOME_UNKNOWN"]) {
+    assert.equal(new ActionFailedError(step({ status: "failed", error: "unknown", errorCode: code }) as never).outcomeUnknown, true, code);
+    assert.equal(new KairosError(503, "unknown", { code }).outcomeUnknown, true, code);
+  }
+  {
+    let n = 0;
+    const { impl } = fakeFetch([() => [200, step({ id: "loop", type: "order", status: "needs_signature", request: { method: "eth_signTypedData_v4", params: [WALLET, JSON.stringify({ n: ++n })] } })]]);
+    await assert.rejects(client(impl).order(WALLET, { market: "m", outcome: "Yes", side: "buy", price: "0.5", size: "1" }), (e: unknown) => e instanceof ActionFailedError && e.outcomeUnknown);
+  }
+});
+
+test("orderRecovery stops on a repeating cursor, and approveTempo honors abort and 0x01 receipt status", async () => {
+  const from = "2026-12-23T00:00:00Z";
+  const until = "2026-12-23T06:00:00Z";
+  const { impl } = fakeFetch([() => [200, { snapshotId: "s1", from, until, expiresAt: until, records: [], nextCursor: "same" }]]);
+  const c = client(impl);
+  c.useCredentials(WALLET, TOKEN);
+  await assert.rejects(c.orderRecovery(WALLET, { from, until }), (e: unknown) => e instanceof KairosError && e.status === 502);
+
+  // Tempo receipt "0x01" succeeds and uppercase wallet is lowercased.
+  const okWallet = fakeWallet({ eth_sendTransaction: () => "0x" + "1".repeat(64), eth_getTransactionReceipt: () => ({ status: "0x01" }) });
+  const hashes = await client(fakeFetch([]).impl, okWallet.provider).approveTempo(WALLET.toUpperCase().replace("0X", "0x"), [APPROVALS[1]]);
+  assert.equal(hashes.length, 1);
+  assert.equal((okWallet.requests.find((r) => r.method === "eth_sendTransaction")!.params![0] as { from: string }).from, WALLET);
+
+  // Abort during receipt polling rejects with the abort reason rather than swallowing it.
+  const ac = new AbortController();
+  const abortWallet = fakeWallet({
+    eth_sendTransaction: () => "0x" + "2".repeat(64),
+    eth_getTransactionReceipt: () => {
+      ac.abort(new Error("stop polling"));
+      throw ac.signal.reason;
+    },
+  });
+  await assert.rejects(client(fakeFetch([]).impl, abortWallet.provider).approveTempo(WALLET, [APPROVALS[1]], { signal: ac.signal }), /stop polling/);
+});
 

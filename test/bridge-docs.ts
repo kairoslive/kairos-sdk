@@ -1,6 +1,9 @@
 // The documents a bridge asks a wallet to sign, encoded by viem so the SDK's own encoder is not its own witness.
 
 import { encodeFunctionData, hashTypedData, parseAbi, type Hex } from "viem";
+import { depositWalletsOf } from "../src/bridge-checks.ts";
+import { units } from "../src/common.ts";
+import { mulDecimal } from "../src/trade-plans.ts";
 
 type Fields = { name: string; type: string }[];
 export type Doc = { types: Record<string, Fields>; primaryType: string; domain: Record<string, unknown>; message: any };
@@ -120,11 +123,11 @@ export const hyperDocs = (wallet: string, amount: string): [Doc, Doc] => [
 ];
 
 /** A Polymarket deposit wallet's batch. */
-export const batchDoc = (holder: string, calls: { target: string; data: string }[]): Doc => ({
+export const batchDoc = (holder: string, calls: { target: string; data: string }[], deadline = "1900000000"): Doc => ({
   types: BATCH_TYPES,
   primaryType: "Batch",
   domain: { name: "DepositWallet", version: "1", chainId: "137", verifyingContract: holder },
-  message: { wallet: holder, nonce: "4", deadline: "1900000000", calls: calls.map((c) => ({ ...c, value: "0" })) },
+  message: { wallet: holder, nonce: "4", deadline, calls: calls.map((c) => ({ ...c, value: "0" })) },
 });
 
 export const perpWithdrawDoc = (wallet: string, to: string, amount: string): Doc => ({
@@ -133,3 +136,120 @@ export const perpWithdrawDoc = (wallet: string, to: string, amount: string): Doc
   domain: { name: "Polymarket", version: "1", chainId: 137, verifyingContract: PERPS },
   message: { account: wallet, token: PUSD, amount, fee: "0", to, salt: 7, ts: 1798000000 },
 });
+
+export const POLY_EXCHANGE = "0xe111180000d2663c0091e4f400237545b87b996b";
+export const PREDICT_EXCHANGE = "0x8bc070bedab741406f4b1eb65a72bee27894b689";
+const ZERO_BYTES32 = "0x" + "00".repeat(32);
+
+export function polymarketOrderDoc(wallet: string, o: { side: "buy" | "sell"; price: string; size: string; direct?: boolean; tokenId?: string }): Doc {
+  const shares = units(o.size, 6);
+  const cost = units(mulDecimal(o.price, o.size), 6);
+  const makerAmount = (o.side === "sell" ? shares : cost).toString();
+  const takerAmount = (o.side === "sell" ? cost : shares).toString();
+  const holder = o.direct ? wallet : depositWalletsOf(wallet)[0];
+  const order = {
+    salt: "7", maker: holder, signer: holder, tokenId: o.tokenId ?? "123",
+    makerAmount, takerAmount, side: o.side === "sell" ? 1 : 0, signatureType: o.direct ? 0 : 3,
+    timestamp: "1", metadata: ZERO_BYTES32, builder: ZERO_BYTES32,
+  };
+  const orderFields = fields("salt:uint256 maker:address signer:address tokenId:uint256 makerAmount:uint256 takerAmount:uint256 side:uint8 signatureType:uint8 timestamp:uint256 metadata:bytes32 builder:bytes32");
+  if (o.direct) {
+    return {
+      types: { EIP712Domain: CONTRACT_DOMAIN, Order: orderFields },
+      primaryType: "Order",
+      domain: { name: "Polymarket CTF Exchange", version: "2", chainId: 137, verifyingContract: POLY_EXCHANGE },
+      message: order,
+    };
+  }
+  return {
+    types: {
+      EIP712Domain: CONTRACT_DOMAIN,
+      Order: orderFields,
+      TypedDataSign: fields("contents:Order name:string version:string chainId:uint256 verifyingContract:address salt:bytes32"),
+    },
+    primaryType: "TypedDataSign",
+    domain: { name: "Polymarket CTF Exchange", version: "2", chainId: 137, verifyingContract: POLY_EXCHANGE },
+    message: { contents: order, name: "DepositWallet", version: "1", chainId: 137, verifyingContract: holder, salt: ZERO_BYTES32 },
+  };
+}
+
+export function predictfunOrderDoc(wallet: string, o: { side: "buy" | "sell"; price: string; size: string; expiresAt?: number | null; tokenId?: string; feeRateBps?: string }): Doc {
+  const shares = units(o.size, 18);
+  const cost = units(mulDecimal(o.price, o.size), 18);
+  return {
+    types: {
+      EIP712Domain: CONTRACT_DOMAIN,
+      Order: fields("salt:uint256 maker:address signer:address taker:address tokenId:uint256 makerAmount:uint256 takerAmount:uint256 expiration:uint256 nonce:uint256 feeRateBps:uint256 side:uint8 signatureType:uint8"),
+    },
+    primaryType: "Order",
+    domain: { name: "predict.fun CTF Exchange", version: "1", chainId: 56, verifyingContract: PREDICT_EXCHANGE },
+    message: {
+      salt: "7", maker: wallet, signer: wallet, taker: ZERO, tokenId: o.tokenId ?? "123",
+      makerAmount: (o.side === "sell" ? shares : cost).toString(),
+      takerAmount: (o.side === "sell" ? cost : shares).toString(),
+      expiration: o.expiresAt ? String(o.expiresAt) : "4102444800", nonce: "0",
+      feeRateBps: o.feeRateBps ?? "200", side: o.side === "sell" ? 1 : 0, signatureType: 0,
+    },
+  };
+}
+
+export function hyperliquidOrderDoc(wallet: string, o: { market: string; outcome: string; side: "buy" | "sell"; price: string; size: string; timeInForce: string; postOnly?: boolean; action?: string; expiresAt?: number }): Doc {
+  return {
+    types: {
+      EIP712Domain: fields("name:string version:string chainId:uint256"),
+      PlaceOrder: fields("wallet:address market:string outcome:string side:string price:string size:string timeInForce:string postOnly:bool action:string expiresAt:uint256"),
+    },
+    primaryType: "PlaceOrder",
+    domain: { name: "Kairos", version: "1", chainId: 42161 },
+    message: {
+      wallet, market: o.market, outcome: o.outcome, side: o.side, price: o.price, size: o.size,
+      timeInForce: o.timeInForce, postOnly: !!o.postOnly, action: o.action ?? "r1", expiresAt: o.expiresAt ?? 1900000000,
+    },
+  };
+}
+
+export function hyperliquidUsdTransferDoc(o: { amount: string; toPerp?: boolean; nonce?: number; chain?: string }): Doc {
+  return {
+    types: {
+      EIP712Domain: CONTRACT_DOMAIN,
+      "HyperliquidTransaction:UsdClassTransfer": fields("hyperliquidChain:string amount:string toPerp:bool nonce:uint64"),
+    },
+    primaryType: "HyperliquidTransaction:UsdClassTransfer",
+    domain: { name: "HyperliquidSignTransaction", version: "1", chainId: 42161, verifyingContract: ZERO },
+    message: { hyperliquidChain: o.chain ?? "Mainnet", amount: o.amount, toPerp: o.toPerp ?? false, nonce: o.nonce ?? 1798000000000 },
+  };
+}
+
+export function routedLegRequest(wallet: string, leg: { venue: string; market?: string; outcome?: string; price: string; size: string; timeInForce?: string; postOnly?: boolean; expiresAt?: number | null }, side: "buy" | "sell" = "buy") {
+  if (leg.venue === "kalshi") {
+    const outcome = (leg.outcome ?? "Yes").toLowerCase();
+    const bookSide = outcome === "no" ? (side === "buy" ? "ask" : "bid") : side === "buy" ? "bid" : "ask";
+    const tif = leg.timeInForce ?? "FAK";
+    const kalshiTif = tif === "FOK" ? "fill_or_kill" : tif === "IOC" || tif === "FAK" ? "immediate_or_cancel" : "good_till_canceled";
+    const price = outcome === "no" ? ((10n ** 18n - units(leg.price, 18)) / 10n ** 14n).toString().padStart(4, "0").replace(/^(\d*?)(\d{4})$/, (_, w, f) => `${w || "0"}.${f}`) : leg.price;
+    return {
+      method: "kalshi_sign_request",
+      params: {
+        accessKey: "k-1", httpMethod: "POST", path: "/trade-api/v2/portfolio/events/orders",
+        canonicalTemplate: "{timestampMs}POST/trade-api/v2/portfolio/events/orders",
+        algorithms: ["ed25519", "rsa-pss-sha256"],
+        body: {
+          ticker: (leg.market ?? "kalshi:KX-1").replace(/^kalshi:/i, ""),
+          side: bookSide,
+          count: leg.size,
+          price,
+          time_in_force: kalshiTif,
+          self_trade_prevention_type: "taker_at_cross",
+          ...(leg.postOnly ? { post_only: true } : {}),
+          ...(tif === "GTD" && leg.expiresAt ? { expiration_time: leg.expiresAt } : {}),
+        },
+      },
+    };
+  }
+  const doc = leg.venue === "predictfun"
+    ? predictfunOrderDoc(wallet, { side, price: leg.price, size: leg.size, expiresAt: leg.expiresAt })
+    : leg.venue === "hyperliquid"
+      ? hyperliquidOrderDoc(wallet, { market: leg.market ?? "hyperliquid:1", outcome: leg.outcome ?? "Yes", side, price: leg.price, size: leg.size, timeInForce: leg.timeInForce ?? "FAK", postOnly: leg.postOnly })
+      : polymarketOrderDoc(wallet, { side, price: leg.price, size: leg.size });
+  return { method: "eth_signTypedData_v4", params: [wallet, JSON.stringify(doc)] };
+}

@@ -3,15 +3,27 @@
 // One setup, order, cancel and read cover every venue; the venue comes from the market.
 
 import { Http, KairosError, type FetchLike, type Query, type RequestOptions } from "./http.ts";
-import { isTransient, isUserRejection, marketRef, onChain, retryTransient, sendSponsored, signWith, signsOnly, sleep, type CallOptions, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsorTransaction } from "./common.ts";
+import { SafetyCheckError, isTransient, isUserRejection, lowerAddress, marketRef, onChain, retryTransient, sameHex, sendSponsored, signWith, signsOnly, sleep, typedDoc, uintValue, units, type CallOptions, type Eip1193Provider, type Eip1193Request, type MarketRef, type SponsorTransaction } from "./common.ts";
+import { depositWalletsOf } from "./bridge-checks.ts";
 import { FeesClient } from "./fees.ts";
-import { TradePlansClient, fundingWire, type TradePlanFundingInput } from "./trade-plans.ts";
+import {
+  HYPERLIQUID_PLACE_ORDER_TYPES,
+  POLYMARKET_DEPOSIT_ORDER_TYPES,
+  POLYMARKET_DIRECT_ORDER_TYPES,
+  PREDICTFUN_EXCHANGES,
+  PREDICTFUN_ORDER_TYPES,
+  TradePlansClient,
+  fundingWire,
+  isKnownPolymarketExchange,
+  mulDecimal,
+  type TradePlanFundingInput,
+} from "./trade-plans.ts";
 import { OnchainIntentsClient } from "./onchain-intents.ts";
-import { SafetyCheckError, units } from "./common.ts";
 import { UNKNOWN_CODES } from "./http.ts";
-import { GrantsClient, type GrantScope, type WalletGrant } from "./grants.ts";
+import { GrantsClient, canonicalGrantId, type GrantScope, type WalletGrant } from "./grants.ts";
 import { moveChecker, type MoveOptions, type MoveOutcome, type MoveProgress, type MoveQuote, type MoveQuoteInput } from "./moves.ts";
 import { sendTempoApprovals, type FundingSource, type TempoTransaction } from "./tempo.ts";
+import { CONTRACT_DOMAIN, sameTypes, type TypeTable } from "./typed-data.ts";
 import { resolveTrustedCellOrigins } from "./perps.ts";
 import type { components as ExecutionComponents, operations as ExecutionOperations } from "./openapi/execution.ts";
 
@@ -583,6 +595,10 @@ export interface WalletContext {
 // Bounds the "action is busy" retries so a stuck lock cannot spin forever.
 const MAX_BUSY_RETRIES = 5;
 const MIN_HOLD_WAIT_MS = 250;
+// Bounds recovery pagination so a repeating or runaway cursor cannot loop forever.
+const MAX_RECOVERY_PAGES = 50;
+// Bounds signing steps per action so a looping server cannot prompt forever.
+const MAX_SIGNATURE_STEPS = 64;
 const NO_WALLET: Eip1193Provider = {
   request: async ({ method }) => {
     throw new Error(`this client has no wallet provider to run ${method}`);
@@ -615,6 +631,7 @@ export class WalletClient {
   private readonly credentials = new Map<string, WalletCredentials>();
   private readonly logins = new Map<string, Promise<WalletCredentials>>();
   private readonly heldGrants = new Map<string, Pick<WalletGrant, "id" | "scopes">>();
+  private readonly preparedRouteChecks = new WeakMap<object, (step: Step) => void>();
 
   constructor(opts: WalletClientOptions) {
     if (!opts.partnerId === !opts.apiKey) throw new Error("pass either partnerId or apiKey (not both)");
@@ -697,7 +714,7 @@ export class WalletClient {
    */
   useGrant(wallet: string, grant: Pick<WalletGrant, "id" | "scopes"> | undefined): void {
     if (!this.apiKeyMode) throw new Error("a grant works only with the API key it was given to: pass `apiKey` instead of `partnerId`");
-    if (grant) this.heldGrants.set(wallet.toLowerCase(), { id: grant.id, scopes: [...grant.scopes] });
+    if (grant) this.heldGrants.set(wallet.toLowerCase(), { id: canonicalGrantId(grant.id), scopes: [...grant.scopes] });
     else this.heldGrants.delete(wallet.toLowerCase());
   }
 
@@ -721,19 +738,16 @@ export class WalletClient {
    */
   async routedOrder(wallet: string, order: RoutedOrderInput, opts: RunActionOptions = {}): Promise<RoutedOrderResult> {
     const step = await this.prepareRoutedOrder(wallet, order, opts);
-    return this.resumeAction(step, {
-      ...opts,
-      checkStep: async (next) => {
-        checkRoute(order, next);
-        await opts.checkStep?.(next);
-      },
-    });
+    return this.resumeAction(step, opts);
   }
 
   /** Start a route without signing, e.g. to display its plan in a separate review screen. The plan is checked as in `routedOrder`. */
   async prepareRoutedOrder(wallet: string, order: RoutedOrderInput, opts: CallOptions = {}): Promise<Step<RoutedOrderResult>> {
+    const normalized = lowerAddress(wallet, "wallet");
     const step = await this.startAction<RoutedOrderResult>(wallet, routedAction(order), opts);
-    if (step.status === "needs_signature") checkRoute(order, step);
+    const check = (next: Step) => checkRoute(normalized, order, next);
+    if (step.status === "needs_signature") check(step);
+    this.preparedRouteChecks.set(step, check);
     return step;
   }
 
@@ -829,7 +843,12 @@ export class WalletClient {
       try {
         let page = await this.orderRecoveryPage(wallet, window, opts);
         const { snapshotId, from, until, records } = page;
+        const seen = new Set<string>();
         while (page.nextCursor) {
+          if (seen.has(page.nextCursor) || seen.size >= MAX_RECOVERY_PAGES) {
+            throw new KairosError(502, "order recovery pagination did not advance", page);
+          }
+          seen.add(page.nextCursor);
           page = await this.orderRecoveryPage(wallet, { cursor: page.nextCursor }, opts);
           records.push(...page.records);
         }
@@ -1058,11 +1077,13 @@ export class WalletClient {
     const read = (id: string) => retryTransient(() => this.getAction<R>(id, { signal }), deadline, this.pollIntervalMs, signal);
     let step = initial;
     const routed = initial.type === "routed_order";
+    const preparedRouteCheck = this.preparedRouteChecks.get(initial);
     let plan = initial.route && JSON.stringify(initial.route);
     let approved = false;
     // An answer that got no clean reply, re-sent instead of prompting the wallet again if the same request is still open.
     let retry: { request: string; answer: ActionAnswer } | undefined;
     let busy = 0;
+    let prompts = 0;
     for (;;) {
       signal?.throwIfAborted();
       if ((routed || initial.type === "comboQuote") && (step.id !== initial.id || step.type !== initial.type)) {
@@ -1075,7 +1096,7 @@ export class WalletClient {
           throw new ActionFailedError(step);
         case "needs_signature": {
           if (step.type === "comboQuote") throw new ActionFailedError({ ...step, error: "a combo quote cannot ask for a signature" });
-          if (routed && (plan || opts.approveRoute)) {
+          if (routed) {
             if (!step.route || (plan && JSON.stringify(step.route) !== plan)) throw new ActionFailedError({ ...step, error: "the routed plan changed" });
             plan ??= JSON.stringify(step.route);
             if (!approved && opts.approveRoute) {
@@ -1089,7 +1110,11 @@ export class WalletClient {
           let answer = retry?.request === key ? retry.answer : undefined;
           retry = undefined;
           if (!answer) {
+            if (++prompts > MAX_SIGNATURE_STEPS) {
+              throw new ActionFailedError({ ...step, error: "action exceeded maximum signing steps", errorCode: timeoutCode(step) });
+            }
             if (step.type === "move" && !opts.checkStep) throw new ActionFailedError({ ...step, error: "run a move with `move`, which checks what it signs" });
+            preparedRouteCheck?.(step);
             await opts.checkStep?.(step);
             this.onStep?.(step);
             const open = step;
@@ -1188,36 +1213,248 @@ function quoteBody({ funding, ...order }: Omit<RouteQuoteInput, "side">) {
 
 // Shares: venues round a leg to their own lot, so a total may differ from the request by a hair.
 const SHARE_DUST = units("0.01", 18);
+const ZERO_ADDRESS = "0x" + "00".repeat(20);
+const ZERO_BYTES32 = "0x" + "00".repeat(32);
+const UINT64_LIMIT = 1n << 64n;
+const UINT256_LIMIT = 1n << 256n;
+const ROUTED_TIFS = new Set(["FAK", "IOC", "GTC", "GTD"]);
+const HYPERLIQUID_USD_TRANSFER_TYPES: TypeTable = {
+  EIP712Domain: CONTRACT_DOMAIN,
+  "HyperliquidTransaction:UsdClassTransfer": [
+    ["hyperliquidChain", "string"],
+    ["amount", "string"],
+    ["toPerp", "bool"],
+    ["nonce", "uint64"],
+  ],
+};
 
-/** Refuse a routed plan that breaks what was asked for: side, price, size, or what may rest and for how long. */
-function checkRoute(order: RoutedOrderInput, step: Step): void {
+function safeRouteUnits(value: unknown, decimals: number, label: string, refuse: (why: string) => never): bigint {
+  if (typeof value !== "string" || !/^\d+(\.\d+)?$/.test(value)) refuse(`${label} is malformed`);
+  return units(value as string, decimals);
+}
+
+/** Refuse a routed plan or signing request that breaks what was asked for: side, price, size, expiry, or venue order payload. */
+function checkRoute(wallet: string, order: RoutedOrderInput, step: Step): void {
   const refuse = (why: string): never => {
     throw new SafetyCheckError(`refusing to sign routed order ${step.id}: ${why}`, step);
   };
   const { route } = step;
-  if (!route) return refuse("it shows no plan");
+  if (!route || !Array.isArray(route.legs) || !route.legs.length) return refuse("it shows no plan");
   const side = order.side ?? "buy";
   const tif = order.timeInForce ?? "FAK";
   if (route.side !== undefined && route.side !== side) refuse(`it is a ${route.side}`);
+  const limitBound = order.limitPrice !== undefined ? units(String(order.limitPrice), 18) : undefined;
+  const maxBound = order.maxPrice !== undefined ? units(String(order.maxPrice), 18) : undefined;
   let total = 0n;
   let resting = 0;
   for (const leg of route.legs) {
-    const price = units(leg.price, 18);
-    for (const limit of [order.limitPrice, order.maxPrice]) {
-      if (limit === undefined) continue;
-      const bound = units(String(limit), 18);
-      if (side === "buy" ? price > bound : price < bound) refuse(`its ${leg.venue} order at ${leg.price} breaks your limit ${limit}`);
+    if (!ROUTED_TIFS.has(leg.timeInForce)) refuse(`its ${leg.venue} order uses unsupported timeInForce ${String(leg.timeInForce)}`);
+    const price = safeRouteUnits(leg.price, 18, "leg price", refuse);
+    if (price <= 0n || price >= 10n ** 18n) refuse(`its ${leg.venue} price ${leg.price} is out of bounds`);
+    if (limitBound !== undefined && (side === "buy" ? price > limitBound : price < limitBound)) {
+      refuse(`its ${leg.venue} order at ${leg.price} breaks your limit ${order.limitPrice}`);
     }
-    total += units(side === "buy" ? (leg.delivered ?? leg.size) : leg.size, 18);
+    if (maxBound !== undefined) {
+      if (side === "buy" ? price > maxBound : price < maxBound) refuse(`its ${leg.venue} order at ${leg.price} breaks your limit ${order.maxPrice}`);
+      if (leg.effectiveLimit !== undefined && leg.effectiveLimit !== null) {
+        const effective = safeRouteUnits(leg.effectiveLimit, 18, "leg effectiveLimit", refuse);
+        if (side === "buy" ? effective > maxBound : effective < maxBound) {
+          refuse(`its ${leg.venue} effective price ${leg.effectiveLimit} breaks your maxPrice ${order.maxPrice}`);
+        }
+      }
+    }
+    const size = safeRouteUnits(leg.size, 18, "leg size", refuse);
+    if (size <= 0n) refuse(`its ${leg.venue} size is not positive`);
+    const counted = side === "buy" && leg.delivered !== undefined ? safeRouteUnits(leg.delivered, 18, "leg delivered", refuse) : size;
+    total += counted;
+    const sessionBounded = leg.venue === "predictfun" && tif === "GTC" && leg.timeInForce === "GTD" &&
+      leg.expiryPolicy === "session_bounded" && typeof leg.expiresAt === "number" && Number.isSafeInteger(leg.expiresAt) && leg.expiresAt > 0;
     if (leg.timeInForce === "GTC" || leg.timeInForce === "GTD") {
       resting++;
-      if (leg.timeInForce !== tif) refuse(`its ${leg.venue} order would rest as ${leg.timeInForce}`);
+      if (leg.timeInForce !== tif && !sessionBounded) refuse(`its ${leg.venue} order would rest as ${leg.timeInForce}`);
       if (order.postOnly && !leg.postOnly) refuse(`its ${leg.venue} order is not post-only`);
     } else if (order.postOnly) refuse(`its ${leg.venue} order would take liquidity`);
-    if (typeof leg.expiresAt === "number" && !(order.expiresAt !== undefined && leg.expiresAt <= order.expiresAt)) refuse(`its ${leg.venue} order expires at another time`);
+    if (leg.timeInForce === "GTD") {
+      const expiresAt = leg.expiresAt;
+      if (typeof expiresAt !== "number" || !Number.isSafeInteger(expiresAt) || expiresAt <= 0) {
+        refuse(`its ${leg.venue} GTD order has no valid expiry`);
+      }
+      if (!sessionBounded && !(order.expiresAt !== undefined && (expiresAt as number) <= order.expiresAt)) {
+        refuse(`its ${leg.venue} order expires at another time`);
+      }
+    } else if (leg.expiresAt !== undefined && leg.expiresAt !== null) {
+      refuse(`its ${leg.venue} order expires at another time`);
+    }
   }
   if (resting > 1) refuse("it rests more than one order");
   if (total > units(String(order.size), 18) + SHARE_DUST) refuse(`it is for more than ${order.size} shares`);
+
+  if (!step.request) return refuse("step has no signing request");
+  let activeLeg: RoutePlanLeg;
+  if (step.leg !== undefined && step.leg !== null) {
+    if (!Number.isInteger(step.leg.index) || !Number.isInteger(step.leg.of) || step.leg.of !== route.legs.length || step.leg.index < 1 || step.leg.index > route.legs.length) {
+      refuse("step leg index is out of bounds");
+    }
+    activeLeg = route.legs[step.leg.index - 1];
+  } else if (route.legs.length === 1) {
+    activeLeg = route.legs[0];
+  } else {
+    return refuse("step does not name which planned leg is being signed");
+  }
+  if (step.venue !== null && step.venue !== undefined && step.venue !== activeLeg.venue) {
+    refuse(`step venue ${step.venue} differs from planned leg ${activeLeg.venue}`);
+  }
+  checkRoutedStepRequest(wallet, side, activeLeg, step, refuse);
+}
+
+/** Verify the wallet signing request matches the active planned leg on its venue, never an arbitrary transaction or permit. */
+function checkRoutedStepRequest(wallet: string, side: Side, leg: RoutePlanLeg, step: Step, refuse: (why: string) => never): void {
+  const req = step.request!;
+  const venue = leg.venue as string;
+  if (venue === "kalshi") {
+    const p = req.params as unknown as Record<string, unknown> | undefined;
+    const body = p?.body as Record<string, unknown> | undefined;
+    const path = p?.path;
+    const expectedTicker = leg.market.replace(/^kalshi:/i, "");
+    const outcome = leg.outcome.trim().toLowerCase();
+    const expectedSide = outcome === "yes" ? (side === "buy" ? "bid" : "ask") : outcome === "no" ? (side === "buy" ? "ask" : "bid") : undefined;
+    const expectedTif = leg.timeInForce === "FOK" ? "fill_or_kill" : leg.timeInForce === "IOC" || leg.timeInForce === "FAK" ? "immediate_or_cancel" : "good_till_canceled";
+    const ok =
+      req.method === "kalshi_sign_request" &&
+      !!p && typeof p === "object" && !Array.isArray(p) &&
+      p.httpMethod === "POST" &&
+      path === "/trade-api/v2/portfolio/events/orders" &&
+      p.canonicalTemplate === `{timestampMs}POST${path}` &&
+      !!body && typeof body === "object" && !Array.isArray(body) &&
+      typeof body.ticker === "string" && body.ticker.toLowerCase() === expectedTicker.toLowerCase() &&
+      (expectedSide ? body.side === expectedSide : body.side === "bid" || body.side === "ask") &&
+      body.time_in_force === expectedTif &&
+      (leg.postOnly ? body.post_only === true : body.post_only === undefined || body.post_only === false) &&
+      (leg.timeInForce === "GTD" ? body.expiration_time === leg.expiresAt : body.expiration_time === undefined || body.expiration_time === null);
+    if (!ok) refuse("the Kalshi signing request is not an order matching this leg");
+    const count = safeRouteUnits(body!.count, 18, "Kalshi order count", refuse);
+    if (count <= 0n || count > units(leg.size, 18)) refuse("the Kalshi order count exceeds the planned leg");
+    const price = safeRouteUnits(body!.price, 18, "Kalshi order price", refuse);
+    const legPrice = units(leg.price, 18);
+    const priceOk = outcome === "yes"
+      ? (side === "buy" ? price <= legPrice : price >= legPrice)
+      : outcome === "no"
+        ? (side === "buy" ? price >= 10n ** 18n - legPrice : price <= 10n ** 18n - legPrice)
+        : price > 0n && price < 10n ** 18n;
+    if (!(price > 0n && price < 10n ** 18n && priceOk)) refuse("the Kalshi order price breaks the planned leg");
+    return;
+  }
+
+  const doc = typedDoc(req);
+  if (!doc || !sameHex(req.params[0], wallet)) refuse(`it asks this wallet for an unexpected request (${req.method})`);
+  const domain = doc.domain ?? {};
+  const m = doc.message ?? {};
+  const chainId = uintValue(domain.chainId);
+  if (chainId === undefined || (step.chainId !== null && step.chainId !== undefined && uintValue(step.chainId) !== chainId)) {
+    refuse("the order signs on another chain");
+  }
+
+  if (venue === "polymarket") {
+    if (chainId !== 137n) refuse("the Polymarket order signs on another chain");
+    const exchange = String(domain.verifyingContract ?? "").toLowerCase();
+    if (domain.name !== "Polymarket CTF Exchange" || !isKnownPolymarketExchange(exchange, domain.version)) {
+      refuse("the Polymarket order targets an unknown exchange");
+    }
+    const direct = doc.primaryType === "Order";
+    const order = (direct ? m : m.contents) as Record<string, unknown> | undefined;
+    if (!order) return refuse("the Polymarket order is malformed");
+    if (direct) {
+      if (!sameTypes(doc, POLYMARKET_DIRECT_ORDER_TYPES) || !sameHex(order.maker, wallet) || !sameHex(order.signer, wallet) || uintValue(order.signatureType) !== 0n) {
+        refuse("the Polymarket order does not authorize this wallet");
+      }
+    } else {
+      const holder = typeof m.verifyingContract === "string" ? m.verifyingContract.toLowerCase() : "";
+      if (doc.primaryType !== "TypedDataSign" || !sameTypes(doc, POLYMARKET_DEPOSIT_ORDER_TYPES) ||
+        m.name !== "DepositWallet" || m.version !== "1" || uintValue(m.chainId) !== 137n ||
+        !depositWalletsOf(wallet).includes(holder) || !sameHex(m.salt, ZERO_BYTES32) ||
+        !sameHex(order.maker, holder) || !sameHex(order.signer, holder) || uintValue(order.signatureType) !== 3n) {
+        refuse("the Polymarket order does not authorize this wallet's deposit wallet");
+      }
+    }
+    const asset = uintValue(order.tokenId);
+    const maker = uintValue(order.makerAmount);
+    const taker = uintValue(order.takerAmount);
+    if (asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || uintValue(order.side) !== (side === "buy" ? 0n : 1n) || !maker || !taker) {
+      refuse("the Polymarket order has invalid side, token, or amounts");
+    }
+    const legSize6 = units(leg.size, 6);
+    const legPrice18 = units(leg.price, 18);
+    if (side === "buy") {
+      const maxCost6 = units(mulDecimal(leg.price, leg.size), 6);
+      if (taker > legSize6 || maker > maxCost6 || maker * 10n ** 18n > taker * legPrice18 + 10n ** 18n) {
+        refuse("the Polymarket buy exceeds the planned leg price or size");
+      }
+    } else if (maker > legSize6 || (taker + 1_000n) * 10n ** 18n < maker * legPrice18) {
+      refuse("the Polymarket sell breaks the planned leg price or size");
+    }
+    return;
+  }
+
+  if (venue === "predictfun") {
+    const exchange = String(domain.verifyingContract ?? "").toLowerCase();
+    const asset = uintValue(m.tokenId);
+    const maker = uintValue(m.makerAmount);
+    const taker = uintValue(m.takerAmount);
+    const fee = uintValue(m.feeRateBps);
+    const expiration = uintValue(m.expiration);
+    if (chainId !== 56n || doc.primaryType !== "Order" || !sameTypes(doc, PREDICTFUN_ORDER_TYPES) ||
+      domain.name !== "predict.fun CTF Exchange" || domain.version !== "1" || !PREDICTFUN_EXCHANGES.includes(exchange) ||
+      !sameHex(m.maker, wallet) || !sameHex(m.signer, wallet) || uintValue(m.taker) !== 0n || uintValue(m.signatureType) !== 0n ||
+      asset === undefined || asset <= 0n || asset >= UINT256_LIMIT || uintValue(m.side) !== (side === "buy" ? 0n : 1n) ||
+      !maker || !taker || fee === undefined || fee > 10000n || expiration === undefined ||
+      (typeof leg.expiresAt === "number" && expiration !== BigInt(leg.expiresAt))) {
+      refuse("the Predict.fun order does not match this wallet and planned leg");
+    }
+    const legSize18 = units(leg.size, 18);
+    const legPrice18 = units(leg.price, 18);
+    if (side === "buy") {
+      if (taker > legSize18 || maker > (legPrice18 * taker) / 10n ** 18n) {
+        refuse("the Predict.fun buy exceeds the planned leg price or size");
+      }
+    } else if (maker > legSize18 || taker + 10_000_000_000n < (legPrice18 * maker) / 10n ** 18n) {
+      refuse("the Predict.fun sell breaks the planned leg price or size");
+    }
+    return;
+  }
+
+  if (venue === "hyperliquid") {
+    if (chainId !== 42161n && chainId !== 421614n) refuse("the Hyperliquid order signs on another chain");
+    if (doc.primaryType === "PlaceOrder") {
+      const outcomeOk = typeof m.outcome === "string" && (m.outcome.trim().toLowerCase() === leg.outcome.trim().toLowerCase() || /^#\d+$/.test(m.outcome));
+      const ok =
+        sameTypes(doc, HYPERLIQUID_PLACE_ORDER_TYPES) &&
+        domain.name === "Kairos" && domain.version === "1" &&
+        sameHex(m.wallet, wallet) &&
+        typeof m.market === "string" && m.market.toLowerCase() === leg.market.toLowerCase() &&
+        outcomeOk && m.side === side && m.price === leg.price && m.size === leg.size &&
+        m.timeInForce === leg.timeInForce && m.postOnly === !!leg.postOnly &&
+        typeof m.action === "string" && m.action.length > 0 && (uintValue(m.expiresAt) ?? 0n) > 0n;
+      if (!ok) refuse("the Hyperliquid order differs from the planned leg");
+      return;
+    }
+    if (side === "buy" && doc.primaryType === "HyperliquidTransaction:UsdClassTransfer") {
+      const nonce = uintValue(m.nonce);
+      const amount = safeRouteUnits(m.amount, 6, "Hyperliquid transfer amount", refuse);
+      const maxTransfer = (units(mulDecimal(leg.price, leg.size), 6) * 115n) / 100n + 20_000n;
+      const ok =
+        sameTypes(doc, HYPERLIQUID_USD_TRANSFER_TYPES) &&
+        domain.name === "HyperliquidSignTransaction" && domain.version === "1" &&
+        sameHex(domain.verifyingContract, ZERO_ADDRESS) &&
+        (m.hyperliquidChain === "Mainnet" || m.hyperliquidChain === "Testnet") &&
+        m.toPerp === false && nonce !== undefined && nonce < UINT64_LIMIT &&
+        amount > 0n && amount <= maxTransfer;
+      if (!ok) refuse("the Hyperliquid perps-to-spot transfer is invalid or exceeds the planned leg");
+      return;
+    }
+    refuse(`unexpected Hyperliquid signing request ${String(doc.primaryType)}`);
+  }
+
+  refuse(`unsupported routed order venue ${venue}`);
 }
 
 function isBusy(e: unknown): boolean {

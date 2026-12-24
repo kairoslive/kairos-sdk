@@ -129,6 +129,24 @@ const SOURCES: Record<string, { chainId: string; token: string; decimals: number
 };
 // A permit may outlive its quote by a little: the server prepares it on the quote's clock.
 const PERMIT_GRACE_SECONDS = 600n;
+const BATCH_DEADLINE_GRACE_SECONDS = 1800n;
+// Fallback gas ceiling (0.05 native unit) when neither caller nor quote names one, matching the server default.
+const DEFAULT_MAX_ORIGIN_GAS_WEI = 50_000_000_000_000_000n;
+const UINT64_LIMIT = 1n << 64n;
+const UINT256_LIMIT = 1n << 256n;
+const DECIMAL_UINT = /^(0|[1-9][0-9]*)$/;
+
+function safeUnits(value: unknown, decimals: number, label: string, refuse: Refuse): bigint {
+  if (typeof value !== "string" || !/^\d+(\.\d+)?$/.test(value)) refuse(`${label} is malformed`);
+  return units(value as string, decimals);
+}
+
+function rawDecimalUint(value: unknown, label: string, refuse: Refuse): bigint {
+  if (typeof value !== "string" || !DECIMAL_UINT.test(value)) refuse(`${label} is malformed`);
+  const n = BigInt(value as string);
+  if (n >= UINT256_LIMIT) refuse(`${label} is malformed`);
+  return n;
+}
 
 const venueOf = (e: MoveEndpoint): string => {
   const venue = e.venue.trim().toLowerCase().replaceAll("-", "_");
@@ -159,23 +177,42 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
     refuse("its quote is for another route");
   }
   const exact = !request.deliverExactly;
-  if (exact && units(quote.amountIn, 18) !== units(request.amount, 18)) refuse(`its quote spends ${quote.amountIn}, not ${request.amount}`);
+  const reqAmount = units(request.amount, 18);
+  const quoteAmountIn = safeUnits(quote.amountIn, 18, "quote amountIn", refuse);
+  if (exact && quoteAmountIn !== reqAmount) refuse(`its quote spends ${quote.amountIn}, not ${request.amount}`);
+  if (request.slippageBps !== undefined && (!Number.isInteger(request.slippageBps) || request.slippageBps < 0 || request.slippageBps > 10_000)) {
+    throw new Error("slippageBps must be an integer 0–10000");
+  }
   const headroom = 10_000n + BigInt(Math.max(request.slippageBps ?? 100, 200));
-  const cap = exact ? units(request.amount, 18) : request.maxAmount !== undefined ? units(request.maxAmount, 18) : (units(quote.amountIn, 18) * headroom) / 10_000n;
+  const maxAmount = request.maxAmount !== undefined ? units(request.maxAmount, 18) : undefined;
+  if (!exact && maxAmount !== undefined && quoteAmountIn > maxAmount) refuse(`its quote spends ${quote.amountIn}, over maxAmount ${request.maxAmount}`);
+  const cap = exact ? reqAmount : maxAmount !== undefined ? maxAmount : (quoteAmountIn * headroom) / 10_000n;
   // The server rounds a cap up to a whole base unit.
   const within = (amount: bigint, decimals: number) => amount > 0n && (amount - 1n) * 10n ** BigInt(18 - decimals) < cap;
 
+  if (!Number.isSafeInteger(quote.expiresAtMs) || quote.expiresAtMs <= 0) refuse("its quote deadline is malformed");
+  const until = BigInt(Math.floor(quote.expiresAtMs / 1000)) + PERMIT_GRACE_SECONDS;
+
   // Collateral leaving Polymarket Perps for another venue is bridged from the wallet's pUSD.
   const source = SOURCES[from === "polymarket_perps" ? "polymarket" : from];
-  // Without a cap of the caller's, the server allows 25% over the quoted gas, when it quoted any.
-  const maxGas = request.maxGasCostRaw !== undefined ? BigInt(request.maxGasCostRaw) : (BigInt(quote.maxOriginGasRaw ?? 0) * 5n + 3n) / 4n;
+  // Without a cap of the caller's, allow 25% over quoted gas, or the server's 0.05 native default when unquoted.
+  let maxGas: bigint;
+  if (request.maxGasCostRaw !== undefined) {
+    if (!DECIMAL_UINT.test(request.maxGasCostRaw) || BigInt(request.maxGasCostRaw) >= UINT256_LIMIT) {
+      throw new Error("maxGasCostRaw must be a non-negative integer string in wei");
+    }
+    maxGas = BigInt(request.maxGasCostRaw);
+  } else {
+    const quoted = quote.maxOriginGasRaw !== undefined && quote.maxOriginGasRaw !== null ? rawDecimalUint(quote.maxOriginGasRaw, "quote maxOriginGasRaw", refuse) : 0n;
+    maxGas = quoted > 0n ? (quoted * 5n + 3n) / 4n : DEFAULT_MAX_ORIGIN_GAS_WEI;
+  }
   const spend: BridgeSpend | undefined = source && {
     wallet,
     chainId: source.chainId,
     token: source.token,
     allows: (amount) => within(amount, source.decimals),
-    until: BigInt(Math.floor(quote.expiresAtMs / 1000)) + PERMIT_GRACE_SECONDS,
-    ...(maxGas > 0n && !opts.sponsored ? { maxGas } : {}),
+    until,
+    ...(!opts.sponsored ? { maxGas } : {}),
   };
   const bridge = spend && new BridgeCheck(spend, refuse);
   const type = actionType(from, to);
@@ -187,28 +224,39 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
   };
 
   const perpDeposit = (doc: TypedDoc) => {
-    const { holder, calls } = batchCalls(doc, refuse);
-    const amount = calls.length === 2 && calls[1].data.length === 202 ? BigInt("0x" + calls[1].data.slice(74, 138)) : 0n;
+    const { holder, deadline, calls } = batchCalls(doc, refuse);
+    if (deadline > until + BATCH_DEADLINE_GRACE_SECONDS) refuse("the Perps deposit outlives the quote");
+    const amount = calls.length === 2 && /^0x[0-9a-fA-F]{200}$/.test(calls[1].data) ? BigInt("0x" + calls[1].data.slice(74, 138)) : 0n;
     const ok =
       depositWalletsOf(wallet).includes(holder) && amount > 0n &&
       sameHex(calls[0].target, PUSD_LOWER) && sameHex(calls[0].data, calldata("approve(address,uint256)", PERPS_EXCHANGE, amount)) &&
       sameHex(calls[1].target, PERPS_EXCHANGE) && sameHex(calls[1].data, calldata("deposit(address,uint256,address)", PUSD_LOWER, amount, wallet));
     if (!ok) refuse("it is not a deposit into this wallet's own Perps account");
-    // After a bridge, whatever arrived is deposited; it stays the wallet's either way.
-    if (type === "perpDeposit" && amount !== exactUnits(request.amount, 6)) refuse("it deposits another amount");
+    if (type === "perpDeposit") {
+      if (amount !== exactUnits(request.amount, 6)) refuse("it deposits another amount");
+    } else {
+      // Bound hop-2 deposits after a bridge so existing deposit-wallet balance cannot be swept into Perps.
+      const maxDeposit = ((cap / 10n ** 12n) * 105n) / 100n + 1n;
+      if (amount > maxDeposit) refuse("it deposits more than the bridged amount");
+    }
     once("perps deposit");
   };
   const perpWithdraw = (doc: TypedDoc) => {
     const m = doc.message ?? {};
+    const salt = uintValue(m.salt);
+    const ts = uintValue(m.ts);
     const ok =
-      sameTypes(doc, WITHDRAW_TYPES) && doc.domain?.name === "Polymarket" && uintValue(doc.domain.chainId) === 137n && sameHex(doc.domain.verifyingContract, PERPS_EXCHANGE) &&
+      doc.primaryType === "Withdraw" && sameTypes(doc, WITHDRAW_TYPES) &&
+      doc.domain?.name === "Polymarket" && doc.domain?.version === "1" && uintValue(doc.domain.chainId) === 137n && sameHex(doc.domain.verifyingContract, PERPS_EXCHANGE) &&
       sameHex(m.account, wallet) && sameHex(m.token, PUSD_LOWER) && uintValue(m.fee) === 0n && within(uintValue(m.amount) ?? 0n, 6) &&
+      salt !== undefined && salt < UINT64_LIMIT && ts !== undefined && ts < UINT64_LIMIT &&
       depositWalletsOf(wallet).includes(String(m.to).toLowerCase());
     if (!ok) refuse("it is not a withdrawal of the approved amount to the wallet's own deposit wallet");
     once("perps withdrawal");
   };
   const withdraw = (doc: TypedDoc) => {
-    const { holder, calls } = batchCalls(doc, refuse);
+    const { holder, deadline, calls } = batchCalls(doc, refuse);
+    if (deadline > until + BATCH_DEADLINE_GRACE_SECONDS) refuse("the withdrawal outlives the quote");
     const amount = exactUnits(request.amount, 6);
     if (amount === undefined || !depositWalletsOf(wallet).includes(holder)) return refuse("it withdraws from another wallet");
     const want = assetOf(request.to) === "usdce"
@@ -226,6 +274,7 @@ export function moveChecker(quote: MoveQuote, signer: string, opts: MoveOptions 
   return async (next) => {
     step = next;
     if (step.type !== type) refuse(`it runs as ${step.type}`);
+    if (!step.request) refuse("step has no signing request");
     const { method, params } = step.request!;
     // The same signature may be asked for again, after one the server could not use. A repeated transaction would spend twice.
     const key = JSON.stringify(step.request);

@@ -10,6 +10,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export const UNKNOWN_CODES: ReadonlySet<string> = new Set([
   "ORDER_OUTCOME_UNKNOWN", "CANCEL_OUTCOME_UNKNOWN", "PERP_OUTCOME_UNKNOWN",
   "PERPS_SETUP_OUTCOME_UNKNOWN", "PERPS_FUNDING_OUTCOME_UNKNOWN", "WITHDRAW_OUTCOME_UNKNOWN",
+  "MOVE_OUTCOME_UNKNOWN", "SUBMISSION_OUTCOME_UNKNOWN", "OUTCOME_UNKNOWN",
 ]);
 
 /** A non-2xx response. `status` is the HTTP status; `body` is the parsed JSON, or the raw text when it is not JSON. */
