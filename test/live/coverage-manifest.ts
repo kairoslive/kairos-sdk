@@ -440,7 +440,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "market-data:GET /v1/trades/metrics": { mode: "live-read", sdkMethod: "markets.tradeMetrics" },
   "market-data:GET /v1/trades/tape": { mode: "live-read", sdkMethod: "markets.tradeTape" },
 
-  // ---- data (75) ----
+  // ---- data (72) ----
   "data:GET /api/markets/discover/v2": { mode: "live-read", sdkMethod: "data.discover" },
   "data:GET /api/markets/discover/v2/breaking": { mode: "live-read", sdkMethod: "data.discoverPulse" },
   "data:GET /api/markets/discover/v2/calendar": unitOp("Typed via sdk.data.request(); no dedicated helper"),
@@ -514,7 +514,7 @@ export const OPENAPI_OPERATIONS: Record<string, CoverageEntry> = {
   "data:GET /trades/metrics": unitOp("Legacy Data API trade metrics; Market Data /v1/trades/metrics is primary"),
   "data:GET /wallet-tokens/{provider}/{wallet}": unitOp("Typed via sdk.data.request(); no dedicated helper"),
 
-  // ---- execution (123) ----
+  // ---- execution (142) ----
   "execution:GET /account/scopes": unitOp("Typed via sdk.execution.request(); account scope introspection"),
   "execution:POST /combo/cash-out": unitOp("Cashes out an open combo position"),
   "execution:POST /combo/cash-out-quote": unitOp("Requires an open combo position"),

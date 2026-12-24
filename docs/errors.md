@@ -32,5 +32,6 @@ try {
 
 - **Reads (`GET`)**: Safe to retry on `429` and `5xx`. When the server sends a retry delay, `KairosError.retryAfterSeconds` tells you how long to wait. SDK workflows with built-in retries also honor it.
 - **Writes (`POST`/`DELETE`)**:
-  - If `err.outcomeUnknown === false` (e.g. `400`, `403`, `409`, `422`), the write did **not** execute. Fix the input before retrying.
-  - If `err.outcomeUnknown === true` (e.g. `502`/`503`/`504` or network drop), the write **may have executed**. Look up the order by `clientOrderId` (`perps.order` or `wallet.orders`) before placing again.
+  - If `err.outcomeUnknown === false` (e.g. `400`, `403`, `409`, `422`), the write did **not** execute. Fix the input before retrying. A plain `503` belongs here too: the request was refused before it reached a venue, so retry it later.
+  - If `err.outcomeUnknown === true` (`408`, `500`, `502`, `504`, or a code such as `ORDER_OUTCOME_UNKNOWN`), or the connection dropped, the write **may have executed**. Look up the order by `clientOrderId` (`perps.order` or `wallet.orders`) before placing again.
+  - Collateral moves (`execution.collateral.open`) also set `outcomeUnknown` on some `400` and `503` answers, because the move may still be pending. Retry with the same idempotency key, never a new one.
